@@ -70,7 +70,7 @@ renderer.domElement.addEventListener('webglcontextrestored', ()=>{
 
 const scene = new THREE.Scene();
 const xhairEl=document.getElementById('xhair');
-const scoreEl=document.getElementById('score');
+const scoreEl=document.getElementById('state.score');
 const bossFillEl=document.getElementById('boss-fill');
 const bossWrapEl=document.getElementById('boss-wrap');
 const ammoNumEl=document.getElementById('ammo-num');
@@ -352,7 +352,7 @@ const pillarTex = makeTexCanvas(128,256,(ctx,w,h)=>{
 const floorTex = makeTexCanvas(256,256,(ctx,w,h)=>{
   for(let y=0;y<h;y+=6){
     const wave=6*Math.sin(y*.42);
-    const shade=130+wave+Math.random()*12;
+    const shade=130+state.wave+Math.random()*12;
     ctx.fillStyle=`rgb(${shade-55|0},${shade-30|0},${shade+15|0})`;
     ctx.fillRect(0,y,w,6);
   }
@@ -373,7 +373,7 @@ const floorTex = makeTexCanvas(256,256,(ctx,w,h)=>{
 const iceFloorTex = makeTexCanvas(256,256,(ctx,w,h)=>{
   for(let y=0;y<h;y+=5){
     const wave=10*Math.sin(y*.5)+5*Math.sin(y*.19);
-    const b=238+wave+Math.random()*5;
+    const b=238+state.wave+Math.random()*5;
     ctx.fillStyle=`rgb(${b-10|0},${b-5|0},${b+20|0})`;
     ctx.fillRect(0,y,w,5);
   }
@@ -1915,8 +1915,8 @@ function killEnemy(e){
   if(state.comboCount>=3) state.comboMul=2;
   const pmz=Math.floor(player.z/CS);
   const reward=(e.reward+zoneKillBonus(pmz))*state.comboMul;
-  score+=reward;
-  scoreEl.textContent=String(Math.round(score));
+  state.score+=reward;
+  scoreEl.textContent=String(Math.round(state.score));
   runStats.kills++;
   if(state.comboCount>runStats.maxCombo) runStats.maxCombo=state.comboCount;
   announceKillstreak(state.comboCount);
@@ -2888,8 +2888,8 @@ function tryRevealSecretFromHit(hit){
   if(secretMeshes[idx]) secretMeshes[idx].visible=false;
   const sx=mx*CS+CS/2, sz=mz*CS+CS/2;
   for(let i=0;i<8;i++) spawnMudParticle(sx,.5,sz,0x6B3A1A,.6);
-  score+=50;
-  scoreEl.textContent=String(Math.round(score));
+  state.score+=50;
+  scoreEl.textContent=String(Math.round(state.score));
   if(mx===SECRET_WEAPON_MX&&mz===SECRET_WEAPON_MZ){
     showMsg('🕵 СЕКРЕТ! +50 — ВТОРОЙ ГРЯЗЕМЁТ ВНУТРИ!');
     revealSecretWeapon();
@@ -3105,7 +3105,7 @@ function doShoot(){
       hitTarget=true;
       runStats.hits++;
       const wasHp=e.hp;
-      const base=30+wave*3;
+      const base=30+state.wave*3;
       const dmgMul=(e.mudded>0?1.5:1)*(dualMud?1.35:1);
       const dmg=base*dmgMul;
       e.hp-=dmg; e.mudded=3; e.stunned=.2; e.hitFlash=.14;
@@ -3191,7 +3191,7 @@ function doMudBomb(){
     if(dotp<.35) continue; // ~70° конус
     if(!losClear(player.x,player.z,e.x,e.z)) continue;
     const falloff=1-ed/9*.5;
-    const dmg=(70+wave*4)*falloff*(e.mudded>0?1.3:1);
+    const dmg=(70+state.wave*4)*falloff*(e.mudded>0?1.3:1);
     e.hp-=dmg; e.mudded=3; e.stunned=.35; e.hitFlash=.18;
     spawnDmgNumber(e.x,ENEMY_BASE_Y+.5,e.z,dmg,true);
     addEnemyMudSplats(e); syncEnemyMud(e);
@@ -3796,7 +3796,7 @@ function spawnPrincess(){
   scene.add(ring);
   princess={x:px,z:pz,sprite,light:pLight,ring,mudded:0,scared:0,fleeAngle:0,wanderAngle:Math.random()*Math.PI*2,wanderTimer:2,bobPhase:0};
   princessNearT=0;
-  document.getElementById('wave-txt').textContent='👸 ПРИНЦЕССА';
+  document.getElementById('state.wave-txt').textContent='👸 ПРИНЦЕССА';
   showMsg('👸 ПРИНЦЕССА! ДОГОНИ И ОБЛЕЙ ГРЯЗЬЮ! 💩');
 }
 
@@ -3834,7 +3834,7 @@ function updatePrincessMarker(){
 function finishRun(won){
   const t=runElapsed();
   const acc=runStats.shots>0?Math.round(runStats.hits/runStats.shots*100):0;
-  const rec={score,wave,time:t,kills:runStats.kills,acc,maxCombo:runStats.maxCombo,won,diff:difficulty.key};
+  const rec={state.score,state.wave,time:t,kills:runStats.kills,acc,maxCombo:runStats.maxCombo,won,diff:difficulty.key};
   const isRecord=saveHighscore(difficulty.key,rec);
   const st=document.getElementById('ol-stats');
   st.style.display='block';
@@ -3845,7 +3845,7 @@ function finishRun(won){
     (isRecord?`<br><span style="color:#2ec95a">🏆 НОВЫЙ РЕКОРД!</span>`:'');
   updateBestLabel();
   // Отправка в онлайн-таблицу рекордов (не блокирует UI)
-  submitToLeaderboard({score,wave:Math.min(99,wave),kills:runStats.kills,acc,maxCombo:runStats.maxCombo,time:t,won},st,st.innerHTML);
+  submitToLeaderboard({state.score,wave:Math.min(99,state.wave),kills:runStats.kills,acc,maxCombo:runStats.maxCombo,time:t,won},st,st.innerHTML);
 }
 
 async function submitToLeaderboard(r,statEl,baseHtml){
@@ -3890,8 +3890,8 @@ function winGame(){
   document.body.classList.remove('playing');
   document.getElementById('ol-title').innerHTML='ПОБЕДА!<span>ПРИНЦЕССА СПАСЕНА 💩</span>';
   document.getElementById('ol-sub').textContent='«ТЫ ТАКОЙ ДЕРЬМОВЫЙ... НО ТЫ МОЙ ГЕРОЙ!»';
-  const sc=document.getElementById('ol-score'); sc.style.display='block';
-  sc.textContent=`СЧЁТ: ${score}  |  ВОЛНА: ${wave}`;
+  const sc=document.getElementById('ol-state.score'); sc.style.display='block';
+  sc.textContent=`СЧЁТ: ${state.score}  |  ВОЛНА: ${state.wave}`;
   document.getElementById('ol-btn').textContent='▶ ИГРАТЬ СНОВА';
   finishRun(true);
 }
@@ -4545,7 +4545,7 @@ function update(dt){
   if(aliveEnemyCount()===0 && !state.waveSpawning && !state.waveActive && !princess && !state.bossPending){
     state.waveSpawning=true;
     const rid=state.gameRunId;
-    const cw=wave;
+    const cw=state.wave;
     if(cw===5&&state.bossSpawned) showMsg('☠ МЕГА-САНТА ПОВЕРЖЕН! ☠');
     else if(cw>0) showMsg(`☃ ВОЛНА ${cw} ПРОЙДЕНА! ☃`);
     setTimeout(()=>{
@@ -4556,9 +4556,9 @@ function update(dt){
         spawnPrincess();
         state.waveSpawning=false;
       } else if(cw===4&&!state.bossSpawned&&!state.bossPending){
-        wave=5;
+        state.wave=5;
         state.bossPending=true;
-        document.getElementById('wave-txt').textContent='☠ БОСС ☠';
+        document.getElementById('state.wave-txt').textContent='☠ БОСС ☠';
         showMsg('⚠ МЕГА-САНТА ПРИБЛИЖАЕТСЯ ⚠');
         state.waveActive=true;
         setTimeout(()=>{
@@ -4568,11 +4568,11 @@ function update(dt){
           finishBossSpawn();
         },1500);
       } else if(cw<4){
-        wave++;
-        document.getElementById('wave-txt').textContent=`ВОЛНА ${wave}`;
+        state.wave++;
+        document.getElementById('state.wave-txt').textContent=`ВОЛНА ${state.wave}`;
         showPerkChoice(()=>{
           if(state.gameRunId!==rid||state.phase!=='play'){state.waveSpawning=false;return;}
-          spawnWave(wave);
+          spawnWave(state.wave);
           state.waveSpawning=false;
         });
       } else {
@@ -4682,7 +4682,7 @@ async function startGame(){
   }
   document.getElementById('princess-hint').style.display='none';
   document.getElementById('princess-marker').style.display='none';
-  score=0;wave=1;state.waveSpawning=false;state.waveActive=false;state.bossSpawned=false;state.bossAlive=false;state.bossPending=false;
+  state.score=0;state.wave=1;state.waveSpawning=false;state.waveActive=false;state.bossSpawned=false;state.bossAlive=false;state.bossPending=false;
   state.comboCount=0;state.comboTimer=0;state.comboMul=1;
   activePerks.clear();
   MAX_AMMO=BASE_MAX_AMMO; RELOAD_TIME=BASE_RELOAD_TIME;
@@ -4710,9 +4710,9 @@ async function startGame(){
   document.getElementById('ol-stats').style.display='none';
   document.getElementById('boss-wrap').style.display='none';
   document.getElementById('reload-txt').style.display='none';
-  document.getElementById('score').textContent='0';
-  document.getElementById('wave-txt').textContent='ВОЛНА 1';
-  document.getElementById('ol-score').style.display='none';
+  document.getElementById('state.score').textContent='0';
+  document.getElementById('state.wave-txt').textContent='ВОЛНА 1';
+  document.getElementById('ol-state.score').style.display='none';
   document.getElementById('lock-hint').style.opacity=isTouchUI?'0':'1';
   document.body.classList.add('playing');
   if(!isWalkable(player.x,player.z,.35)){
@@ -4745,8 +4745,8 @@ function endGame(){
   document.body.classList.remove('playing');
   document.getElementById('ol-title').innerHTML='ТЫ УМЕР<span>GAME OVER</span>';
   document.getElementById('ol-sub').textContent='☃ СНЕГОВИКИ ПОБЕДИЛИ... ПОКА ☃';
-  const sc=document.getElementById('ol-score'); sc.style.display='block';
-  sc.textContent=`СЧЁТ: ${score}  |  ВОЛНА: ${wave}`;
+  const sc=document.getElementById('ol-state.score'); sc.style.display='block';
+  sc.textContent=`СЧЁТ: ${state.score}  |  ВОЛНА: ${state.wave}`;
   document.getElementById('ol-btn').textContent='▶ ЕЩЁ РАЗ';
   finishRun(false);
 }
@@ -4935,7 +4935,7 @@ function quitToMenu(){
   document.body.classList.remove('playing');
   document.getElementById('ol-title').innerHTML='ДЕРЬМОВОЕ<span>РОЖДЕСТВО 3D</span>';
   document.getElementById('ol-sub').textContent='☃ СПАСИ ПРИНЦЕССУ. УСТРОЙ ПРАЗДНИК. НАСРИ ВСЕМ. ☃';
-  document.getElementById('ol-score').style.display='none';
+  document.getElementById('ol-state.score').style.display='none';
   document.getElementById('ol-stats').style.display='none';
   document.getElementById('ol-btn').textContent='▶ НАЧАТЬ';
   updateBestLabel();
