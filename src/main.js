@@ -1,5 +1,7 @@
 import {ETYPES,MAX_CORPSES,CORPSE_LIFE,CORPSE_FALL,POOP_GROW,ENEMY_WINDUP,COMBO_WINDOW,WAVE_COMP,WAVE_MSG,WAVE_FAR_SPAWN,PERKS} from './config.js';
 import { gameState as state } from './core/state.js';
+import { input, keyHeld, clearAllInputState, releasePointerLock, initInput } from './input/input.js';
+import { player, BASE_MAX_AMMO, BASE_RELOAD_TIME, BASE_PLAYER_SPEED, ammoState } from './player/player.js';
 import * as THREE from 'three';
 import { renderer, onResize, postfx, initComposer, anyPostFx, setContextRestoredHandler } from './engine/renderer.js';
 import { scene } from './engine/scene.js';
@@ -138,16 +140,6 @@ function playerMoveBasis(){
   _moveFwd.set(-sin,0,-cos);
   _moveRight.set(cos,0,-sin);
 }
-
-// ── PLAYER ───────────────────────────────────────────────────
-const player={
-  x:16*CS+CS/2, z:19*CS+CS/2,
-  angle:0, pitch:0,
-  hp:100, maxHp:100,
-  armor:25, maxArmor:25,
-  speed:7, rotSpeed:2.2,
-  bobPhase:0, bobY:0, bobAmp:0,
-};
 
 // ── ENEMY SYSTEM ─────────────────────────────────────────────
 function makeSpriteCanvas(type){
@@ -1889,7 +1881,7 @@ function updateSecretWeapon(){
     if(p.ring) scene.remove(p.ring);
     secretWeaponPickup=null;
     spawnPickupBurst(p.wx,p.wz,0xff8833);
-    ammo=MAX_AMMO; reloading=false; reloadT=0;
+    ammoState.ammo=ammoState.MAX_AMMO; ammoState.reloading=false; ammoState.reloadT=0;
     document.getElementById('reload-txt').style.display='none';
     updateAmmoUI();
     showMsg('💩💩 ДВОЙНОЙ ГРЯЗЕМЁТ!');
@@ -1958,7 +1950,7 @@ function updatePickups(){
         player.armor=Math.min(player.maxArmor,player.armor+20);
         showMsg('🛡 +20 БРОНЯ');
       } else {
-        ammo=Math.min(MAX_AMMO,ammo+4);
+        ammoState.ammo=Math.min(ammoState.MAX_AMMO,ammoState.ammo+4);
         updateAmmoUI();
         showMsg('💩 +4 ГРЯЗЬ');
       }
@@ -2185,11 +2177,7 @@ function checkElfHouseShot(hit){
 }
 
 // ── SHOOTING ──────────────────────────────────────────────────
-const BASE_MAX_AMMO=8,BASE_RELOAD_TIME=1.5,BASE_PLAYER_SPEED=7;
-let MAX_AMMO=BASE_MAX_AMMO;
-let ammo=MAX_AMMO, reloading=false, reloadT=0;
-let RELOAD_TIME=BASE_RELOAD_TIME;
-let shootCooldown=0, isShooting=false;
+let shootCooldown=0;
 let weaponBob=0, weaponKick=0;
 
 function raycastWallDist(ox,oz,dx,dz,maxDist=20){
@@ -2271,8 +2259,8 @@ function updateXhairHighlight(dt){
 }
 
 function doShoot(){
-  if(state.phase!=='play'||ammo<=0||reloading||shootCooldown>0) return;
-  ammo--; shootCooldown=dualMud?.09:.12; weaponKick=1; muzzleFlash=.18;
+  if(state.phase!=='play'||ammoState.ammo<=0||ammoState.reloading||shootCooldown>0) return;
+  ammoState.ammo--; shootCooldown=dualMud?.09:.12; weaponKick=1; muzzleFlash=.18;
   runStats.shots++;
   addShake(dualMud?.07:.05);
   updateAmmoUI();
@@ -2366,12 +2354,12 @@ function doShoot(){
     addWallSplats(wallHit);
   }
 
-  if(ammo===0) doReload();
+  if(ammoState.ammo===0) doReload();
 }
 
 function doReload(){
-  if(state.phase!=='play'||reloading||ammo===MAX_AMMO) return;
-  reloading=true; reloadT=RELOAD_TIME;
+  if(state.phase!=='play'||ammoState.reloading||ammoState.ammo===ammoState.MAX_AMMO) return;
+  ammoState.reloading=true; ammoState.reloadT=ammoState.RELOAD_TIME;
   sfxReload();
   document.getElementById('reload-txt').style.display='block';
   syncBombBtn();
@@ -2381,9 +2369,9 @@ function doReload(){
 const MUD_BOMB_COST=3;
 let mudBombCD=0;
 function doMudBomb(){
-  if(state.phase!=='play'||reloading||mudBombCD>0) return;
-  if(ammo<MUD_BOMB_COST){ showMsg('💩 НУЖНО 3 ЗАРЯДА!'); return; }
-  ammo-=MUD_BOMB_COST; updateAmmoUI();
+  if(state.phase!=='play'||ammoState.reloading||mudBombCD>0) return;
+  if(ammoState.ammo<MUD_BOMB_COST){ showMsg('💩 НУЖНО 3 ЗАРЯДА!'); return; }
+  ammoState.ammo-=MUD_BOMB_COST; updateAmmoUI();
   mudBombCD=2.2;
   syncBombBtn();
   weaponKick=1.6; muzzleFlash=.32; addShake(.22);
@@ -2428,7 +2416,7 @@ function doMudBomb(){
   }
   for(const e of aoeKilled) killEnemy(e);
   if(anyHit){ pulseXhair(); sfxHit(); }
-  if(ammo===0) doReload();
+  if(ammoState.ammo===0) doReload();
 }
 
 // ── WEAPON + FX (Doom-style гряземёт) ─────────────────────────
@@ -2531,13 +2519,13 @@ function spawnIceSteam(){
 }
 
 function drawMudJet(wpn,nxUse,nyUse){
-  const firing=isShooting||weaponKick>.04||muzzleFlash>0;
+  const firing=input.isShooting||weaponKick>.04||muzzleFlash>0;
   if(!firing) return;
   const nx=nxUse??wpn.nx, ny=nyUse??wpn.ny;
   const{ww,wh,W,H}=wpn;
   const tx=W/2+Math.sin(mudJetPhase*.7)*4;
   const ty=H/2+Math.sin(mudJetPhase*1.1)*3;
-  const power=Math.min(1.15,(isShooting?.95:0)+weaponKick*1.1+muzzleFlash*4);
+  const power=Math.min(1.15,(input.isShooting?.95:0)+weaponKick*1.1+muzzleFlash*4);
   const wob=t=>Math.sin(mudJetPhase*2.8+t*5)*((1-t)*16+6);
   const spreadNear=wh*.3, spreadMid=W*.11, spreadFar=W*.2;
   const ctx=fxCtx;
@@ -2602,7 +2590,7 @@ function drawMudJet(wpn,nxUse,nyUse){
 function drawFxOverlay(wpn){
   const ctx=fxCtx;
   const W=wpn.W, H=wpn.H;
-  const firing=isShooting||weaponKick>.04||muzzleFlash>0;
+  const firing=input.isShooting||weaponKick>.04||muzzleFlash>0;
   // dmgNums рисуются на этом же canvas (drawDmgNumbers) и живут дольше струи —
   // держим канвас «грязным», пока есть цифры, иначе последняя зависает на экране
   const busy=firing||mudStream.length||muzzleSteam.length||camShake>.01||dmgNums.length;
@@ -2644,13 +2632,13 @@ weaponCanvas.width=512; weaponCanvas.height=384;
 function drawWeaponCanvas(kick=0){
   const ctx=weaponCanvas.getContext('2d'), w=512, h=384;
   ctx.clearRect(0,0,w,h);
-  const firing=isShooting||kick>.05;
+  const firing=input.isShooting||kick>.05;
   const slosh=Math.sin(mudJetPhase*.9)*w*.012;
-  const fillLvl=reloading?(1-reloadT/RELOAD_TIME):ammo/MAX_AMMO;
+  const fillLvl=ammoState.reloading?(1-ammoState.reloadT/ammoState.RELOAD_TIME):ammoState.ammo/ammoState.MAX_AMMO;
   // Многокадровость: recoil-pump при выстреле + просадка/тряска при перезарядке
-  const reloadProg=reloading?1-reloadT/RELOAD_TIME:0;
-  const reloadDip=reloading?Math.sin(reloadProg*Math.PI)*22:0;           // ствол уходит вниз в середине reload
-  const reloadShake=reloading?Math.sin(reloadProg*Math.PI*7)*3*Math.sin(reloadProg*Math.PI):0;
+  const reloadProg=ammoState.reloading?1-ammoState.reloadT/ammoState.RELOAD_TIME:0;
+  const reloadDip=ammoState.reloading?Math.sin(reloadProg*Math.PI)*22:0;           // ствол уходит вниз в середине reload
+  const reloadShake=ammoState.reloading?Math.sin(reloadProg*Math.PI*7)*3*Math.sin(reloadProg*Math.PI):0;
   const pumpBack=kick*14;                                                // pump-action: механизм отходит назад
   const wx=w*.08+reloadShake, wy=h*.22+kick*10+reloadDip, ww=w*.88, wh=h*.62;
   const nx=wx+ww*.86, ny=wy+wh*.38;
@@ -2746,7 +2734,7 @@ function drawWeaponCanvas(kick=0){
     ctx.fillStyle='#5C3A1A';
     ctx.beginPath(); ctx.ellipse(nx+2,ny+wh*.12,ww*.015,ww*.03,0,0,Math.PI*2); ctx.fill();
   }
-  if(ammo>0&&Math.sin(mudJetPhase*1.3)<-.85){
+  if(ammoState.ammo>0&&Math.sin(mudJetPhase*1.3)<-.85){
     ctx.fillStyle='#6B3A1A';
     ctx.beginPath(); ctx.ellipse(tankX+ww*.12,tankY+wh*.5+slosh,ww*.012,ww*.025,0,0,Math.PI*2); ctx.fill();
   }
@@ -2768,45 +2756,6 @@ weaponSprite2.visible=false;
 camera.add(weaponSprite2);
 initSecretWeapon();
 
-// ── INPUT ─────────────────────────────────────────────────────
-const keys={};
-const GKEYS=new Set(['w','a','s','d','e','r','f','p',' ','arrowup','arrowdown','arrowleft','arrowright']);
-const GKEY_CODES=new Set(['KeyW','KeyA','KeyS','KeyD','KeyE','KeyR','KeyF','KeyP','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']);
-function bindKey(e,down){
-  keys[e.key.toLowerCase()]=down;
-  if(e.code) keys[e.code]=down;
-}
-function keyHeld(...names){return names.some(n=>keys[n]);}
-function isTypingTarget(e){
-  const t=e.target;
-  if(!t) return false;
-  const tag=t.tagName;
-  return tag==='INPUT'||tag==='TEXTAREA'||t.isContentEditable;
-}
-document.addEventListener('keydown',e=>{
-  if(isTypingTarget(e)) return; // не мешаем вводу в текстовые поля (имя и т.п.)
-  bindKey(e,true);
-  const k=e.key.toLowerCase();
-  if(GKEYS.has(k)||GKEY_CODES.has(e.code)) e.preventDefault();
-  if(k==='p'||e.code==='KeyP'){
-    if(!e.repeat){ if(state.phase==='play') pauseGame(); else if(state.phase==='paused') resumeGame(); }
-    return;
-  }
-  if(state.phase!=='play') return;
-  if(e.repeat) return;
-  if(k==='r'||e.code==='KeyR') doReload();
-  if(k==='e'||e.code==='KeyE') tryOpenDoor();
-  if(k==='f'||e.code==='KeyF') doMudBomb();
-  if(k===' '||e.code==='Space') isShooting=true; // update() handles the actual shooting each frame
-});
-document.addEventListener('keyup',e=>{
-  if(isTypingTarget(e)) return;
-  bindKey(e,false);
-  const k=e.key.toLowerCase();
-  if(k===' '||e.code==='Space') isShooting=false;
-});
-
-let mouseLocked=false,mouseFwd=false,mouseLook=false,mouseLastX=0;
 // Настройки (сохраняются)
 let mouseSens=1.0, sfxVolume=1.0, musicVolume=1.0;
 try{
@@ -2818,148 +2767,11 @@ try{
 function saveSettings(){
   try{ localStorage.setItem('dcx3d_settings',JSON.stringify({sens:mouseSens,sfx:sfxVolume,music:musicVolume})); }catch(e){}
 }
-document.getElementById('c').addEventListener('click',()=>{
-  if(isTouchUI) return;
-  if(state.phase==='play'&&!mouseLocked) document.getElementById('c').requestPointerLock();
-});
-document.addEventListener('pointerlockchange',()=>{
-  mouseLocked=document.pointerLockElement===document.getElementById('c');
-  document.getElementById('lock-hint').style.opacity=(mouseLocked||isTouchUI)?'0':'1';
-  if(!mouseLocked){isShooting=false;mouseFwd=false;mouseLook=false;}
-});
-document.addEventListener('pointerlockerror',()=>{
-  mouseLocked=false;
-  const lh=document.getElementById('lock-hint');
-  if(lh&&!isTouchUI){lh.style.opacity='1';}
-});
-window.addEventListener('blur',()=>{ clearAllInputState(); });
-document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){
-    if(performance.now()-_fsGuard<1200) return;
-    clearAllInputState();
-    if(state.phase==='play') pauseGame();
-  }
-});
-window.addEventListener('pagehide',()=>{ clearAllInputState(); if(state.phase==='play') pauseGame(); });
-document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&document.pointerLockElement) releasePointerLock();
-});
 
-function clearAllInputState(){
-  for(const kk in keys) delete keys[kk];
-  isShooting=false; mouseFwd=false; mouseLook=false;
-  jId=null; jDx=0; jDy=0; lId=null; lookHoldX=null;
-  if(jKnob) jKnob.style.transform='translate(-50%,-50%)';
-  resetJoyBase();
-}
-function releasePointerLock(){
-  if(document.pointerLockElement) document.exitPointerLock();
-  isShooting=false; mouseFwd=false; mouseLook=false;
-}
-document.addEventListener('mousemove',e=>{
-  if(state.phase!=='play') return;
-  if(mouseLocked){
-    player.angle-=e.movementX*.0018*mouseSens;
-    player.pitch=Math.max(-.45,Math.min(.85,player.pitch-e.movementY*.0015*mouseSens));
-  } else if(mouseLook){
-    player.angle-=(e.clientX-mouseLastX)*.0018*mouseSens;
-    mouseLastX=e.clientX;
-  }
-});
-function onCanvasMouseDown(e){
-  if(state.phase!=='play') return;
-  if(e.button===0){
-    mouseLook=true; mouseLastX=e.clientX;
-    if(mouseLocked){isShooting=true;doShoot();}
-    else document.getElementById('c').requestPointerLock();
-  }
-  if(e.button===2){
-    e.preventDefault();
-    mouseFwd=true; mouseLook=true; mouseLastX=e.clientX;
-    if(!mouseLocked) document.getElementById('c').requestPointerLock();
-  }
-}
-function onCanvasMouseUp(e){
-  if(e.button===0) isShooting=false;
-  if(e.button===2) mouseFwd=false;
-  if(e.button===0||e.button===2) mouseLook=mouseLocked;
-}
-document.getElementById('c').addEventListener('mousedown',onCanvasMouseDown);
-window.addEventListener('mouseup',onCanvasMouseUp);
-document.addEventListener('contextmenu',e=>{if(state.phase==='play')e.preventDefault();});
-
-// Touch
-const jZone=document.getElementById('joy-zone'),jBase=document.getElementById('joy-base'),jKnob=document.getElementById('joy-knob');
-let jId=null,jDx=0,jDy=0;
-function joyRadius(){return Math.max(28,(jBase.offsetWidth||120)*.36);}
-function resetJoyBase(){
-  if(!jBase||!jZone) return;
-  jZone.classList.remove('held');
-  jBase.style.left='';
-  jBase.style.top='';
-  jBase.style.bottom='';
-}
-function placeJoyBase(t){
-  const zr=jZone.getBoundingClientRect();
-  const half=(jBase.offsetWidth||120)/2;
-  let x=t.clientX-zr.left-half;
-  let y=t.clientY-zr.top-half;
-  x=Math.max(4,Math.min(zr.width-half*2-4,x));
-  y=Math.max(4,Math.min(zr.height-half*2-4,y));
-  jBase.style.left=x+'px';
-  jBase.style.top=y+'px';
-  jBase.style.bottom='auto';
-  jZone.classList.add('held');
-}
-jZone.addEventListener('touchstart',e=>{
-  if(jId!==null) return;
-  const t=e.changedTouches[0];
-  jId=t.identifier;
-  placeJoyBase(t);
-  updJoy(t);
-  e.preventDefault();
-},{passive:false});
-document.addEventListener('touchmove',e=>{for(const t of e.changedTouches)if(t.identifier===jId)updJoy(t);},{passive:true});
-document.addEventListener('touchend',e=>{for(const t of e.changedTouches)if(t.identifier===jId){jId=null;jDx=0;jDy=0;jKnob.style.transform='translate(-50%,-50%)';resetJoyBase();}},{passive:true});
-document.addEventListener('touchcancel',e=>{for(const t of e.changedTouches)if(t.identifier===jId){jId=null;jDx=0;jDy=0;jKnob.style.transform='translate(-50%,-50%)';resetJoyBase();}},{passive:true});
-function updJoy(t){
-  const r=jBase.getBoundingClientRect();
-  const JM=joyRadius();
-  let dx=t.clientX-(r.left+r.width/2),dy=t.clientY-(r.top+r.height/2);
-  const l=Math.sqrt(dx*dx+dy*dy);
-  if(l>JM){dx=dx/l*JM;dy=dy/l*JM;}
-  jDx=dx/JM;jDy=dy/JM;
-  jKnob.style.transform=`translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px))`;
-}
-const lookZone=document.getElementById('look-zone');
-let lId=null,lLastX=0,lLastY=0,lookHoldX=null;
-function clampPitch(p){return Math.max(-.45,Math.min(.85,p));}
-lookZone.addEventListener('touchstart',e=>{
-  if(state.phase!=='play'||lId!==null) return;
-  const t=e.changedTouches[0];
-  lId=t.identifier; lLastX=t.clientX; lLastY=t.clientY; lookHoldX=t.clientX;
-  e.preventDefault();
-},{passive:false});
-document.addEventListener('touchmove',e=>{
-  for(const t of e.changedTouches){
-    if(t.identifier!==lId) continue;
-    const dx=t.clientX-lLastX, dy=t.clientY-lLastY;
-    const flick=Math.hypot(dx,dy)>22?1.28:1;
-    player.angle-=dx*.0058*mouseSens*flick;
-    const pitchMul=Math.abs(dx)>Math.abs(dy)*1.55?.0011:.0036;
-    player.pitch=clampPitch(player.pitch-dy*pitchMul*mouseSens);
-    lLastX=t.clientX; lLastY=t.clientY; lookHoldX=t.clientX;
-  }
-},{passive:true});
-document.addEventListener('touchend',e=>{for(const t of e.changedTouches)if(t.identifier===lId){lId=null;lookHoldX=null;}},{passive:true});
-document.addEventListener('touchcancel',e=>{for(const t of e.changedTouches)if(t.identifier===lId){lId=null;lookHoldX=null;}},{passive:true});
-document.getElementById('fire-btn').addEventListener('touchstart',e=>{e.preventDefault();isShooting=true;doShoot();},{passive:false});
-document.getElementById('fire-btn').addEventListener('touchend',e=>{e.preventDefault();isShooting=false;},{passive:false});
-document.getElementById('fire-btn').addEventListener('touchcancel',e=>{e.preventDefault();isShooting=false;},{passive:false});
 const bombBtn=document.getElementById('bomb-btn');
 function syncBombBtn(){
   if(!bombBtn) return;
-  const ok=state.phase==='play'&&!reloading&&mudBombCD<=0&&ammo>=MUD_BOMB_COST;
+  const ok=state.phase==='play'&&!ammoState.reloading&&mudBombCD<=0&&ammoState.ammo>=MUD_BOMB_COST;
   bombBtn.style.opacity=ok?'1':'.4';
 }
 bombBtn.addEventListener('touchstart',e=>{e.preventDefault();doMudBomb();},{passive:false});
@@ -3130,7 +2942,7 @@ function updateHPUI(){
   document.getElementById('armor-num').textContent=Math.max(0,Math.ceil(player.armor));
   drawPortrait();
 }
-function updateAmmoUI(){ammoNumEl.textContent=ammo;syncBombBtn();}
+function updateAmmoUI(){ammoNumEl.textContent=ammoState.ammo;syncBombBtn();}
 let msgT=null;
 function showMsg(txt){const b=document.getElementById('msg');b.textContent=txt;b.style.opacity='1';if(msgT)clearTimeout(msgT);msgT=setTimeout(()=>b.style.opacity='0',2300);}
 function flashHit(color){const el=document.getElementById('hit');el.style.background=color;setTimeout(()=>el.style.background='transparent',90);}
@@ -3237,7 +3049,7 @@ function showPerkChoice(onDone){
   setAudioMuted(true);
   renderer.setAnimationLoop(null);
   releasePointerLock();
-  isShooting=false; mouseFwd=false; mouseLook=false;
+  input.isShooting=false; input.mouseFwd=false; input.mouseLook=false;
   eprojs.forEach(p=>removeEnemyProjectile(p)); eprojs.length=0;
   const choices=pool.sort(()=>Math.random()-.5).slice(0,Math.min(3,pool.length));
   const box=document.getElementById('perk-choices');
@@ -3256,8 +3068,8 @@ function showPerkChoice(onDone){
 function applyPerk(id){
   activePerks.add(id);
   document.getElementById('perk-overlay').style.display='none';
-  if(id==='reload_speed') RELOAD_TIME=BASE_RELOAD_TIME*0.6;
-  if(id==='ammo_up'){MAX_AMMO+=4;ammo=MAX_AMMO;updateAmmoUI();}
+  if(id==='reload_speed') ammoState.RELOAD_TIME=BASE_RELOAD_TIME*0.6;
+  if(id==='ammo_up'){ammoState.MAX_AMMO+=4;ammoState.ammo=ammoState.MAX_AMMO;updateAmmoUI();}
   if(id==='speed_boost') player.speed=BASE_PLAYER_SPEED*1.2;
   endRunPauseClock();
   state.phase='play';
@@ -3265,7 +3077,7 @@ function applyPerk(id){
   setAudioMuted(false);
   last=performance.now();
   renderer.setAnimationLoop(loop);
-  if(!isMobileDevice && !mouseLocked){
+  if(!isMobileDevice && !input.mouseLocked){
     const c=document.getElementById('c');
     if(c&&c.requestPointerLock) c.requestPointerLock();
   }
@@ -3358,8 +3170,8 @@ function update(dt){
     muzzleLight.intensity=0;
   }
   if(camShake>0) camShake*=Math.pow(.02,dt);
-  if(isShooting) doShoot();
-  if(isShooting&&ammo>0&&!reloading){
+  if(input.isShooting) doShoot();
+  if(input.isShooting&&ammoState.ammo>0&&!ammoState.reloading){
     const dripRate=mudStream.length>100?18:mudStream.length>60?35:55;
     if(Math.random()<dt*dripRate){
       const wpn=getWeaponGeom();
@@ -3376,9 +3188,9 @@ function update(dt){
       spawnFloorDrip(player.x+_moveFwd.x*dist+(Math.random()-.5)*.4,player.z+_moveFwd.z*dist+(Math.random()-.5)*.4);
     }
   }
-  if(reloading){reloadT-=dt;if(reloadT<=0){reloading=false;ammo=MAX_AMMO;document.getElementById('reload-txt').style.display='none';updateAmmoUI();}}
+  if(ammoState.reloading){ammoState.reloadT-=dt;if(ammoState.reloadT<=0){ammoState.reloading=false;ammoState.ammo=ammoState.MAX_AMMO;document.getElementById('reload-txt').style.display='none';updateAmmoUI();}}
   tankDripT-=dt;
-  if(ammo>0&&!reloading&&!isShooting&&tankDripT<=0){
+  if(ammoState.ammo>0&&!ammoState.reloading&&!input.isShooting&&tankDripT<=0){
     tankDripT=2.5+Math.random()*3;
   }
   for(let i=mudStream.length-1;i>=0;i--){
@@ -3450,11 +3262,11 @@ function update(dt){
   updateFloorDrips(dt);
   updateScreenFx(dt,pmx,pmz);
 
-  const wpnAnimating=isShooting||weaponKick>.04||reloading||muzzleFlash>0;
-  if(wpnAnimating||ammo!==_lastWpnAmmo||dualMud!==_lastWpnDual){
+  const wpnAnimating=input.isShooting||weaponKick>.04||ammoState.reloading||muzzleFlash>0;
+  if(wpnAnimating||ammoState.ammo!==_lastWpnAmmo||dualMud!==_lastWpnDual){
     drawWeaponCanvas(weaponKick);
     weaponTex.needsUpdate=true;
-    _lastWpnAmmo=ammo; _lastWpnDual=dualMud;
+    _lastWpnAmmo=ammoState.ammo; _lastWpnDual=dualMud;
   }
   const bobAmp=player.bobAmp||0;
   const wBob=Math.sin(player.bobPhase)*.028*bobAmp-weaponKick*.04;
@@ -3474,12 +3286,12 @@ function update(dt){
   drawFxOverlay(wpnGeom);
 
   // Поворот (стрелки — для клавиатуры без мыши)
-  if(keys['arrowleft']) player.angle+=player.rotSpeed*dt;
-  if(keys['arrowright']) player.angle-=player.rotSpeed*dt;
-  if(lId!==null && lookHoldX!=null){
+  if(input.keys['arrowleft']) player.angle+=player.rotSpeed*dt;
+  if(input.keys['arrowright']) player.angle-=player.rotSpeed*dt;
+  if(input.lId!==null && input.lookHoldX!=null){
     const w=viewSize().w;
     const edge=Math.min(52,w*.14);
-    if(lookHoldX>w-edge) player.angle-=2.15*dt*mouseSens;
+    if(input.lookHoldX>w-edge) player.angle-=2.15*dt*mouseSens;
   }
 
   camera.rotation.order='YXZ';
@@ -3488,11 +3300,11 @@ function update(dt){
 
   const spd=player.speed*zoneSpeedMul(pmz)*dt;
   let moveFwd=0, moveStr=0;
-  if(keyHeld('w','KeyW','arrowup')||mouseFwd) moveFwd+=1;
+  if(keyHeld('w','KeyW','arrowup')||input.mouseFwd) moveFwd+=1;
   if(keyHeld('s','KeyS','arrowdown')) moveFwd-=1;
   if(keyHeld('a','KeyA')) moveStr-=1;
   if(keyHeld('d','KeyD')) moveStr+=1;
-  if(jDx||jDy){moveFwd+=-jDy; moveStr+=jDx;}
+  if(input.jDx||input.jDy){moveFwd+=-input.jDy; moveStr+=input.jDx;}
 
   let dx=0,dz=0;
   if(moveFwd||moveStr){
@@ -3845,9 +3657,7 @@ async function startGame(){
   lbSubmitToken++;
   unlockAudio();
   setAudioMuted(false);
-  for(const k in keys) delete keys[k];
-  jId=null; jDx=0; jDy=0; lId=null; lookHoldX=null;
-  resetJoyBase();
+  clearAllInputState();
   [...enemies].forEach(e=>removeCorpse(e));
   enemies=[];
   eprojs.forEach(p=>removeEnemyProjectile(p));
@@ -3875,7 +3685,7 @@ async function startGame(){
   state.score=0;state.wave=1;state.waveSpawning=false;state.waveActive=false;state.bossSpawned=false;state.bossAlive=false;state.bossPending=false;
   state.comboCount=0;state.comboTimer=0;state.comboMul=1;
   activePerks.clear();
-  MAX_AMMO=BASE_MAX_AMMO; RELOAD_TIME=BASE_RELOAD_TIME;
+  ammoState.MAX_AMMO=BASE_MAX_AMMO; ammoState.RELOAD_TIME=BASE_RELOAD_TIME;
   player.speed=BASE_PLAYER_SPEED;
   state.hpRegenTimer=10;
   state.killWatchdog=0; hurtSfxCD=0;
@@ -3885,7 +3695,7 @@ async function startGame(){
   document.getElementById('perk-overlay').style.display='none';
   mmStaticDirty=true;
   snowMesh.visible=true;
-  ammo=MAX_AMMO;reloading=false;shootCooldown=0;isShooting=false;mouseFwd=false;mouseLook=false;weaponKick=0;
+  ammoState.ammo=ammoState.MAX_AMMO;ammoState.reloading=false;shootCooldown=0;input.isShooting=false;input.mouseFwd=false;input.mouseLook=false;weaponKick=0;
   mudStream=[];muzzleSteam.length=0;iceSteam.forEach(m=>releaseIceSteam(m));iceSteam.length=0;
   clearLightVfx();
   muzzleFlash=0;camShake=0;mudJetPhase=0;tankDripT=0;state.lastZone='';stepTimer=0;flFlickerPhase=0;
@@ -4108,7 +3918,7 @@ function resumeGame(){
   // Если пауза прервала intro босса — доспавним сейчас
   if(state.bossPending&&!state.bossAlive) finishBossSpawn();
   renderer.setAnimationLoop(loop);
-  if(!isMobileDevice&&!mouseLocked){
+  if(!isMobileDevice&&!input.mouseLocked){
     const c=document.getElementById('c');
     if(c&&c.requestPointerLock) c.requestPointerLock();
   }
@@ -4169,3 +3979,9 @@ function loop(ts){
   }
 }
 initComposer();
+initInput({
+  getMouseSens:()=>mouseSens,
+  getFsGuard:()=>_fsGuard,
+  doShoot, doReload, doMudBomb, tryOpenDoor,
+  pauseGame, resumeGame, toggleUserMute,
+});
