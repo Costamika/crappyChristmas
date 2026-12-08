@@ -1438,15 +1438,9 @@ const poopPartMats=[
 ];
 
 let princess=null;
-let score=0,wave=1,waveSpawning=false,waveActive=false,bossSpawned=false,bossAlive=false,bossPending=false;
-let comboCount=0,comboTimer=0,comboMul=1;
 const activePerks=new Set();
-let hpRegenTimer=10;
-let killWatchdog=0;
-let perkAfterCallback=null;
-let gameRunId=0,lastZone='';
 let _simStamp=0;
-function bumpGameRun(){gameRunId++;}
+function bumpGameRun(){state.gameRunId++;}
 
 // ── HAPTICS (мобильная вибрация) ──────────────────────────────
 function vibrate(ms){ try{ if(navigator.vibrate) navigator.vibrate(ms); }catch(e){} }
@@ -1875,8 +1869,8 @@ function syncEnemyMud(e){
 }
 
 function resetCombo(){
-  if(comboCount>0){
-    comboCount=0;comboTimer=0;comboMul=1;
+  if(state.comboCount>0){
+    state.comboCount=0;state.comboTimer=0;state.comboMul=1;
     document.getElementById('combo-hud').style.display='none';
   }
 }
@@ -1916,24 +1910,24 @@ function killEnemy(e){
   if(e.aura) e.aura.visible=false;
   if(e.stunStar){ if(e.stunStar.material) e.stunStar.material.dispose(); scene.remove(e.stunStar); e.stunStar=null; }
   trimCorpses();
-  comboCount++;
-  comboTimer=COMBO_WINDOW;
-  if(comboCount>=3) comboMul=2;
+  state.comboCount++;
+  state.comboTimer=COMBO_WINDOW;
+  if(state.comboCount>=3) state.comboMul=2;
   const pmz=Math.floor(player.z/CS);
-  const reward=(e.reward+zoneKillBonus(pmz))*comboMul;
+  const reward=(e.reward+zoneKillBonus(pmz))*state.comboMul;
   score+=reward;
   scoreEl.textContent=String(Math.round(score));
   runStats.kills++;
-  if(comboCount>runStats.maxCombo) runStats.maxCombo=comboCount;
-  announceKillstreak(comboCount);
-  if(comboCount>=3){
+  if(state.comboCount>runStats.maxCombo) runStats.maxCombo=state.comboCount;
+  announceKillstreak(state.comboCount);
+  if(state.comboCount>=3){
     const el=document.getElementById('combo-hud');
     el.style.display='block';
-    el.textContent=`💩 МЕСИВО ${comboCount}  ×2`;
+    el.textContent=`💩 МЕСИВО ${state.comboCount}  ×2`;
   }
-  killWatchdog=0;
+  state.killWatchdog=0;
   if(princess) princessSay('enemyKilled');
-  if(e.type==='boss'){bossAlive=false;bossWrapEl.style.display='none';triggerHitStop(.28);vibrate([60,40,120]);}
+  if(e.type==='boss'){state.bossAlive=false;bossWrapEl.style.display='none';triggerHitStop(.28);vibrate([60,40,120]);}
   flashHit('#ffdd4444');
   addShake(e.type==='boss'?.2:.1);
   sfxKill();
@@ -2164,7 +2158,7 @@ function stopMusic(){
 function updateMusicState(dt){
   if(!audioCtx||state.phase!=='play') return;
   let want='explore';
-  if(bossAlive) want='boss';
+  if(state.bossAlive) want='boss';
   else if(aliveEnemyCount()>0) want='combat';
   const rank={none:0,explore:0,combat:1,boss:2};
   if(rank[want]>=rank[musicMode]){
@@ -4010,7 +4004,7 @@ function showPerkChoice(onDone){
     if(onDone) onDone();
     return;
   }
-  perkAfterCallback=onDone;
+  state.perkAfterCallback=onDone;
   beginRunPauseClock();
   resetCombo();
   state.phase='perk';
@@ -4049,14 +4043,14 @@ function applyPerk(id){
     const c=document.getElementById('c');
     if(c&&c.requestPointerLock) c.requestPointerLock();
   }
-  const cb=perkAfterCallback;
-  perkAfterCallback=null;
+  const cb=state.perkAfterCallback;
+  state.perkAfterCallback=null;
   if(cb) cb();
 }
 
 // ── WAVE LOGIC ────────────────────────────────────────────────
 function spawnWave(w){
-  const rid=gameRunId;
+  const rid=state.gameRunId;
   const counts=WAVE_COMP[w]||{grunt:2+w,elf:Math.max(0,w-1),carrot:Math.floor(w/2),elite:w>3?1:0};
   let delay=0;
   const allSpawns=[];
@@ -4071,15 +4065,15 @@ function spawnWave(w){
     const extra=2+Math.floor(w*difficulty.countMul);
     for(let i=0;i<extra;i++) allSpawns.push('grunt');
   }
-  if(allSpawns.length===0){waveActive=false;return;}
-  waveActive=true;
+  if(allSpawns.length===0){state.waveActive=false;return;}
+  state.waveActive=true;
   showMsg(WAVE_MSG[w]||`☠ ВОЛНА ${w} НАЧИНАЕТСЯ ☠`);
-  if(horde) setTimeout(()=>{ if(gameRunId===rid&&state.phase==='play') showMsg('🌊 ОРДА! ДЕРЖИСЬ!'); }, 1400);
+  if(horde) setTimeout(()=>{ if(state.gameRunId===rid&&state.phase==='play') showMsg('🌊 ОРДА! ДЕРЖИСЬ!'); }, 1400);
   allSpawns.forEach((type,idx)=>{
     setTimeout(()=>{
-      if(gameRunId!==rid||state.phase!=='play') return;
+      if(state.gameRunId!==rid||state.phase!=='play') return;
       spawnEnemy(type,WAVE_FAR_SPAWN.has(type));
-      if(idx===allSpawns.length-1) waveActive=false;
+      if(idx===allSpawns.length-1) state.waveActive=false;
     }, delay+=400);
   });
 }
@@ -4135,11 +4129,11 @@ function update(dt){
   else if(pmz<21) zoneName='🎄 РОЖДЕСТВЕНСКИЙ РЫНОК';
   else if(pmz<28) zoneName='⛓ ТЮРЬМА СЕВЕРНОГО ПОЛЮСА';
   else zoneName='☠ КАМЕРА МЕГА-САНТЫ';
-  if(zoneName!==lastZone){lastZone=zoneName;showMsg(zoneName+zoneHint(pmz));}
+  if(zoneName!==state.lastZone){state.lastZone=zoneName;showMsg(zoneName+zoneHint(pmz));}
 
-  if(comboTimer>0){
-    comboTimer-=dt;
-    if(comboTimer<=0) resetCombo();
+  if(state.comboTimer>0){
+    state.comboTimer-=dt;
+    if(state.comboTimer<=0) resetCombo();
   }
 
   updateMusicState(dt);
@@ -4151,9 +4145,9 @@ function update(dt){
     if(heartT<=0){ musicHeartbeat(); heartT=player.hp<=12?.62:.9; }
   } else heartT=0;
   if(activePerks.has('hp_regen')){
-    hpRegenTimer-=dt;
-    if(hpRegenTimer<=0){
-      hpRegenTimer=10;
+    state.hpRegenTimer-=dt;
+    if(state.hpRegenTimer<=0){
+      state.hpRegenTimer=10;
       const cap=difficulty.regenFloor;
       if(player.hp<cap){player.hp=Math.min(cap,player.hp+5);updateHPUI();}
     }
@@ -4524,10 +4518,10 @@ function update(dt){
 
   // Watchdog: если враги живы, но никто не убит долго — подтянуть застрявшего к игроку
   const aliveN=aliveEnemyCount();
-  if(aliveN>0 && !waveSpawning && state.phase==='play'){
-    killWatchdog+=dt;
-    if(killWatchdog>12){
-      killWatchdog=0;
+  if(aliveN>0 && !state.waveSpawning && state.phase==='play'){
+    state.killWatchdog+=dt;
+    if(state.killWatchdog>12){
+      state.killWatchdog=0;
       let far=null,farD=-1;
       for(let i=0;i<enemies.length;i++){
         const e=enemies[i];
@@ -4545,44 +4539,44 @@ function update(dt){
       }
     }
   } else {
-    killWatchdog=0;
+    state.killWatchdog=0;
   }
 
-  if(aliveEnemyCount()===0 && !waveSpawning && !waveActive && !princess && !bossPending){
-    waveSpawning=true;
-    const rid=gameRunId;
+  if(aliveEnemyCount()===0 && !state.waveSpawning && !state.waveActive && !princess && !state.bossPending){
+    state.waveSpawning=true;
+    const rid=state.gameRunId;
     const cw=wave;
-    if(cw===5&&bossSpawned) showMsg('☠ МЕГА-САНТА ПОВЕРЖЕН! ☠');
+    if(cw===5&&state.bossSpawned) showMsg('☠ МЕГА-САНТА ПОВЕРЖЕН! ☠');
     else if(cw>0) showMsg(`☃ ВОЛНА ${cw} ПРОЙДЕНА! ☃`);
     setTimeout(()=>{
-      if(gameRunId!==rid||state.phase!=='play'){waveSpawning=false;return;}
+      if(state.gameRunId!==rid||state.phase!=='play'){state.waveSpawning=false;return;}
       // Домик эльфов / доп. спавн во время паузы между волнами — не скипать их
-      if(aliveEnemyCount()>0){waveSpawning=false;return;}
-      if(cw===5&&bossSpawned&&!bossAlive){
+      if(aliveEnemyCount()>0){state.waveSpawning=false;return;}
+      if(cw===5&&state.bossSpawned&&!state.bossAlive){
         spawnPrincess();
-        waveSpawning=false;
-      } else if(cw===4&&!bossSpawned&&!bossPending){
+        state.waveSpawning=false;
+      } else if(cw===4&&!state.bossSpawned&&!state.bossPending){
         wave=5;
-        bossPending=true;
+        state.bossPending=true;
         document.getElementById('wave-txt').textContent='☠ БОСС ☠';
         showMsg('⚠ МЕГА-САНТА ПРИБЛИЖАЕТСЯ ⚠');
-        waveActive=true;
+        state.waveActive=true;
         setTimeout(()=>{
-          if(gameRunId!==rid){waveActive=false;waveSpawning=false;bossPending=false;return;}
-          // Пауза: оставляем bossPending — resumeGame() доспавнит
-          if(state.phase!=='play'){waveActive=false;waveSpawning=false;return;}
+          if(state.gameRunId!==rid){state.waveActive=false;state.waveSpawning=false;state.bossPending=false;return;}
+          // Пауза: оставляем state.bossPending — resumeGame() доспавнит
+          if(state.phase!=='play'){state.waveActive=false;state.waveSpawning=false;return;}
           finishBossSpawn();
         },1500);
       } else if(cw<4){
         wave++;
         document.getElementById('wave-txt').textContent=`ВОЛНА ${wave}`;
         showPerkChoice(()=>{
-          if(gameRunId!==rid||state.phase!=='play'){waveSpawning=false;return;}
+          if(state.gameRunId!==rid||state.phase!=='play'){state.waveSpawning=false;return;}
           spawnWave(wave);
-          waveSpawning=false;
+          state.waveSpawning=false;
         });
       } else {
-        waveSpawning=false;
+        state.waveSpawning=false;
       }
     },2800);
   }
@@ -4688,13 +4682,13 @@ async function startGame(){
   }
   document.getElementById('princess-hint').style.display='none';
   document.getElementById('princess-marker').style.display='none';
-  score=0;wave=1;waveSpawning=false;waveActive=false;bossSpawned=false;bossAlive=false;bossPending=false;
-  comboCount=0;comboTimer=0;comboMul=1;
+  score=0;wave=1;state.waveSpawning=false;state.waveActive=false;state.bossSpawned=false;state.bossAlive=false;state.bossPending=false;
+  state.comboCount=0;state.comboTimer=0;state.comboMul=1;
   activePerks.clear();
   MAX_AMMO=BASE_MAX_AMMO; RELOAD_TIME=BASE_RELOAD_TIME;
   player.speed=BASE_PLAYER_SPEED;
-  hpRegenTimer=10;
-  killWatchdog=0; hurtSfxCD=0;
+  state.hpRegenTimer=10;
+  state.killWatchdog=0; hurtSfxCD=0;
   princessSpeechT=0; princessNearT=0;
   if(princessSpeechEl) princessSpeechEl.style.display='none';
   document.getElementById('combo-hud').style.display='none';
@@ -4704,7 +4698,7 @@ async function startGame(){
   ammo=MAX_AMMO;reloading=false;shootCooldown=0;isShooting=false;mouseFwd=false;mouseLook=false;weaponKick=0;
   mudStream=[];muzzleSteam.length=0;iceSteam.forEach(m=>releaseIceSteam(m));iceSteam.length=0;
   clearLightVfx();
-  muzzleFlash=0;camShake=0;mudJetPhase=0;tankDripT=0;lastZone='';stepTimer=0;flFlickerPhase=0;
+  muzzleFlash=0;camShake=0;mudJetPhase=0;tankDripT=0;state.lastZone='';stepTimer=0;flFlickerPhase=0;
   dmgNums.length=0; hitStopT=0; heartT=0; mudBombCD=0;
   tutActive=false; if(tutEl()) tutEl().classList.remove('on');
   fxCtx.clearRect(0,0,fxCanvas.width,fxCanvas.height);
@@ -4905,13 +4899,13 @@ function pauseGame(){
   document.getElementById('pause-overlay').style.display='flex';
 }
 function finishBossSpawn(){
-  if(!bossPending||bossSpawned) return;
-  bossPending=false;
-  bossSpawned=true;
-  bossAlive=true;
+  if(!state.bossPending||state.bossSpawned) return;
+  state.bossPending=false;
+  state.bossSpawned=true;
+  state.bossAlive=true;
   spawnEnemy('boss');
-  waveActive=false;
-  waveSpawning=false;
+  state.waveActive=false;
+  state.waveSpawning=false;
 }
 function resumeGame(){
   if(state.phase!=='paused') return;
@@ -4922,7 +4916,7 @@ function resumeGame(){
   last=performance.now();
   syncBombBtn();
   // Если пауза прервала intro босса — доспавним сейчас
-  if(bossPending&&!bossAlive) finishBossSpawn();
+  if(state.bossPending&&!state.bossAlive) finishBossSpawn();
   renderer.setAnimationLoop(loop);
   if(!isMobileDevice&&!mouseLocked){
     const c=document.getElementById('c');
@@ -4932,7 +4926,7 @@ function resumeGame(){
 function quitToMenu(){
   bumpGameRun();
   endRunPauseClock();
-  bossPending=false;
+  state.bossPending=false;
   stopMusic();
   document.getElementById('pause-overlay').style.display='none';
   state.phase='menu';
