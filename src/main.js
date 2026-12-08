@@ -1,4 +1,5 @@
 import {ETYPES,MAX_CORPSES,CORPSE_LIFE,CORPSE_FALL,POOP_GROW,ENEMY_WINDUP,COMBO_WINDOW,WAVE_COMP,WAVE_MSG,WAVE_FAR_SPAWN,PERKS} from './config.js';
+import { gameState as state } from './core/state.js';
 import * as THREE from 'three';
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
@@ -64,7 +65,7 @@ renderer.domElement.addEventListener('webglcontextlost', e=>{
 renderer.domElement.addEventListener('webglcontextrestored', ()=>{
   ctxLost=false;
   onResize();
-  if(gameState==='play'){ last=performance.now(); renderer.setAnimationLoop(loop); }
+  if(state.phase==='play'){ last=performance.now(); renderer.setAnimationLoop(loop); }
 },false);
 
 const scene = new THREE.Scene();
@@ -1443,7 +1444,7 @@ const activePerks=new Set();
 let hpRegenTimer=10;
 let killWatchdog=0;
 let perkAfterCallback=null;
-let gameState='menu',gameRunId=0,lastZone='';
+let gameRunId=0,lastZone='';
 let _simStamp=0;
 function bumpGameRun(){gameRunId++;}
 
@@ -2161,7 +2162,7 @@ function stopMusic(){
   if(musicTimer){clearInterval(musicTimer);musicTimer=null;}
 }
 function updateMusicState(dt){
-  if(!audioCtx||gameState!=='play') return;
+  if(!audioCtx||state.phase!=='play') return;
   let want='explore';
   if(bossAlive) want='boss';
   else if(aliveEnemyCount()>0) want='combat';
@@ -3050,7 +3051,7 @@ function updateXhairHighlight(dt){
 }
 
 function doShoot(){
-  if(gameState!=='play'||ammo<=0||reloading||shootCooldown>0) return;
+  if(state.phase!=='play'||ammo<=0||reloading||shootCooldown>0) return;
   ammo--; shootCooldown=dualMud?.09:.12; weaponKick=1; muzzleFlash=.18;
   runStats.shots++;
   addShake(dualMud?.07:.05);
@@ -3149,7 +3150,7 @@ function doShoot(){
 }
 
 function doReload(){
-  if(gameState!=='play'||reloading||ammo===MAX_AMMO) return;
+  if(state.phase!=='play'||reloading||ammo===MAX_AMMO) return;
   reloading=true; reloadT=RELOAD_TIME;
   sfxReload();
   document.getElementById('reload-txt').style.display='block';
@@ -3160,7 +3161,7 @@ function doReload(){
 const MUD_BOMB_COST=3;
 let mudBombCD=0;
 function doMudBomb(){
-  if(gameState!=='play'||reloading||mudBombCD>0) return;
+  if(state.phase!=='play'||reloading||mudBombCD>0) return;
   if(ammo<MUD_BOMB_COST){ showMsg('💩 НУЖНО 3 ЗАРЯДА!'); return; }
   ammo-=MUD_BOMB_COST; updateAmmoUI();
   mudBombCD=2.2;
@@ -3568,10 +3569,10 @@ document.addEventListener('keydown',e=>{
   const k=e.key.toLowerCase();
   if(GKEYS.has(k)||GKEY_CODES.has(e.code)) e.preventDefault();
   if(k==='p'||e.code==='KeyP'){
-    if(!e.repeat){ if(gameState==='play') pauseGame(); else if(gameState==='paused') resumeGame(); }
+    if(!e.repeat){ if(state.phase==='play') pauseGame(); else if(state.phase==='paused') resumeGame(); }
     return;
   }
-  if(gameState!=='play') return;
+  if(state.phase!=='play') return;
   if(e.repeat) return;
   if(k==='r'||e.code==='KeyR') doReload();
   if(k==='e'||e.code==='KeyE') tryOpenDoor();
@@ -3599,7 +3600,7 @@ function saveSettings(){
 }
 document.getElementById('c').addEventListener('click',()=>{
   if(isTouchUI) return;
-  if(gameState==='play'&&!mouseLocked) document.getElementById('c').requestPointerLock();
+  if(state.phase==='play'&&!mouseLocked) document.getElementById('c').requestPointerLock();
 });
 document.addEventListener('pointerlockchange',()=>{
   mouseLocked=document.pointerLockElement===document.getElementById('c');
@@ -3616,10 +3617,10 @@ document.addEventListener('visibilitychange',()=>{
   if(document.hidden){
     if(performance.now()-_fsGuard<1200) return;
     clearAllInputState();
-    if(gameState==='play') pauseGame();
+    if(state.phase==='play') pauseGame();
   }
 });
-window.addEventListener('pagehide',()=>{ clearAllInputState(); if(gameState==='play') pauseGame(); });
+window.addEventListener('pagehide',()=>{ clearAllInputState(); if(state.phase==='play') pauseGame(); });
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&document.pointerLockElement) releasePointerLock();
 });
@@ -3636,7 +3637,7 @@ function releasePointerLock(){
   isShooting=false; mouseFwd=false; mouseLook=false;
 }
 document.addEventListener('mousemove',e=>{
-  if(gameState!=='play') return;
+  if(state.phase!=='play') return;
   if(mouseLocked){
     player.angle-=e.movementX*.0018*mouseSens;
     player.pitch=Math.max(-.45,Math.min(.85,player.pitch-e.movementY*.0015*mouseSens));
@@ -3646,7 +3647,7 @@ document.addEventListener('mousemove',e=>{
   }
 });
 function onCanvasMouseDown(e){
-  if(gameState!=='play') return;
+  if(state.phase!=='play') return;
   if(e.button===0){
     mouseLook=true; mouseLastX=e.clientX;
     if(mouseLocked){isShooting=true;doShoot();}
@@ -3665,7 +3666,7 @@ function onCanvasMouseUp(e){
 }
 document.getElementById('c').addEventListener('mousedown',onCanvasMouseDown);
 window.addEventListener('mouseup',onCanvasMouseUp);
-document.addEventListener('contextmenu',e=>{if(gameState==='play')e.preventDefault();});
+document.addEventListener('contextmenu',e=>{if(state.phase==='play')e.preventDefault();});
 
 // Touch
 const jZone=document.getElementById('joy-zone'),jBase=document.getElementById('joy-base'),jKnob=document.getElementById('joy-knob');
@@ -3714,7 +3715,7 @@ const lookZone=document.getElementById('look-zone');
 let lId=null,lLastX=0,lLastY=0,lookHoldX=null;
 function clampPitch(p){return Math.max(-.45,Math.min(.85,p));}
 lookZone.addEventListener('touchstart',e=>{
-  if(gameState!=='play'||lId!==null) return;
+  if(state.phase!=='play'||lId!==null) return;
   const t=e.changedTouches[0];
   lId=t.identifier; lLastX=t.clientX; lLastY=t.clientY; lookHoldX=t.clientX;
   e.preventDefault();
@@ -3738,14 +3739,14 @@ document.getElementById('fire-btn').addEventListener('touchcancel',e=>{e.prevent
 const bombBtn=document.getElementById('bomb-btn');
 function syncBombBtn(){
   if(!bombBtn) return;
-  const ok=gameState==='play'&&!reloading&&mudBombCD<=0&&ammo>=MUD_BOMB_COST;
+  const ok=state.phase==='play'&&!reloading&&mudBombCD<=0&&ammo>=MUD_BOMB_COST;
   bombBtn.style.opacity=ok?'1':'.4';
 }
 bombBtn.addEventListener('touchstart',e=>{e.preventDefault();doMudBomb();},{passive:false});
 document.getElementById('reload-btn').addEventListener('touchstart',e=>{e.preventDefault();doReload();},{passive:false});
 document.getElementById('door-btn').addEventListener('touchstart',e=>{
   e.preventDefault();
-  if(gameState==='play') tryOpenDoor();
+  if(state.phase==='play') tryOpenDoor();
 },{passive:false});
 document.getElementById('mute-btn').addEventListener('click',e=>{e.stopPropagation();toggleUserMute();});
 document.getElementById('mute-btn').addEventListener('touchstart',e=>{e.preventDefault();e.stopPropagation();toggleUserMute();},{passive:false});
@@ -3807,7 +3808,7 @@ function spawnPrincess(){
 
 function updatePrincessHUD(){
   const el=document.getElementById('princess-hint');
-  if(!el||!princess||gameState!=='play'){if(el)el.style.display='none';return;}
+  if(!el||!princess||state.phase!=='play'){if(el)el.style.display='none';return;}
   const dist=Math.hypot(princess.x-player.x,princess.z-player.z);
   if(princess.mudded>0){
     el.textContent=dist<2.5?'👸 СПАСИ!':'👸 ОБЛИТА! Подойди ближе ('+dist.toFixed(0)+'м)';
@@ -3819,7 +3820,7 @@ function updatePrincessHUD(){
 
 function updatePrincessMarker(){
   const el=document.getElementById('princess-marker');
-  if(!el||!princess||gameState!=='play'){if(el)el.style.display='none';return;}
+  if(!el||!princess||state.phase!=='play'){if(el)el.style.display='none';return;}
   _princessNdc.set(princess.x,0.85,princess.z);
   _princessNdc.project(camera);
   const onScreen=_princessNdc.z<1&&Math.abs(_princessNdc.x)<0.92&&Math.abs(_princessNdc.y)<0.88;
@@ -3882,7 +3883,7 @@ async function submitToLeaderboard(r,statEl,baseHtml){
 
 function winGame(){
   bumpGameRun();
-  gameState='won';
+  state.phase='won';
   stopMusic();
   setAudioMuted(true);
   snowMesh.visible=false;
@@ -4012,7 +4013,7 @@ function showPerkChoice(onDone){
   perkAfterCallback=onDone;
   beginRunPauseClock();
   resetCombo();
-  gameState='perk';
+  state.phase='perk';
   setAudioMuted(true);
   renderer.setAnimationLoop(null);
   releasePointerLock();
@@ -4039,7 +4040,7 @@ function applyPerk(id){
   if(id==='ammo_up'){MAX_AMMO+=4;ammo=MAX_AMMO;updateAmmoUI();}
   if(id==='speed_boost') player.speed=BASE_PLAYER_SPEED*1.2;
   endRunPauseClock();
-  gameState='play';
+  state.phase='play';
   syncBombBtn();
   setAudioMuted(false);
   last=performance.now();
@@ -4073,10 +4074,10 @@ function spawnWave(w){
   if(allSpawns.length===0){waveActive=false;return;}
   waveActive=true;
   showMsg(WAVE_MSG[w]||`☠ ВОЛНА ${w} НАЧИНАЕТСЯ ☠`);
-  if(horde) setTimeout(()=>{ if(gameRunId===rid&&gameState==='play') showMsg('🌊 ОРДА! ДЕРЖИСЬ!'); }, 1400);
+  if(horde) setTimeout(()=>{ if(gameRunId===rid&&state.phase==='play') showMsg('🌊 ОРДА! ДЕРЖИСЬ!'); }, 1400);
   allSpawns.forEach((type,idx)=>{
     setTimeout(()=>{
-      if(gameRunId!==rid||gameState!=='play') return;
+      if(gameRunId!==rid||state.phase!=='play') return;
       spawnEnemy(type,WAVE_FAR_SPAWN.has(type));
       if(idx===allSpawns.length-1) waveActive=false;
     }, delay+=400);
@@ -4123,7 +4124,7 @@ function mapBlockedR(x,z,R){
 // ── UPDATE ────────────────────────────────────────────────────
 let last=0;
 function update(dt){
-  if(gameState!=='play') return;
+  if(state.phase!=='play') return;
   _simStamp++;
 
   // Zone
@@ -4523,7 +4524,7 @@ function update(dt){
 
   // Watchdog: если враги живы, но никто не убит долго — подтянуть застрявшего к игроку
   const aliveN=aliveEnemyCount();
-  if(aliveN>0 && !waveSpawning && gameState==='play'){
+  if(aliveN>0 && !waveSpawning && state.phase==='play'){
     killWatchdog+=dt;
     if(killWatchdog>12){
       killWatchdog=0;
@@ -4554,7 +4555,7 @@ function update(dt){
     if(cw===5&&bossSpawned) showMsg('☠ МЕГА-САНТА ПОВЕРЖЕН! ☠');
     else if(cw>0) showMsg(`☃ ВОЛНА ${cw} ПРОЙДЕНА! ☃`);
     setTimeout(()=>{
-      if(gameRunId!==rid||gameState!=='play'){waveSpawning=false;return;}
+      if(gameRunId!==rid||state.phase!=='play'){waveSpawning=false;return;}
       // Домик эльфов / доп. спавн во время паузы между волнами — не скипать их
       if(aliveEnemyCount()>0){waveSpawning=false;return;}
       if(cw===5&&bossSpawned&&!bossAlive){
@@ -4569,14 +4570,14 @@ function update(dt){
         setTimeout(()=>{
           if(gameRunId!==rid){waveActive=false;waveSpawning=false;bossPending=false;return;}
           // Пауза: оставляем bossPending — resumeGame() доспавнит
-          if(gameState!=='play'){waveActive=false;waveSpawning=false;return;}
+          if(state.phase!=='play'){waveActive=false;waveSpawning=false;return;}
           finishBossSpawn();
         },1500);
       } else if(cw<4){
         wave++;
         document.getElementById('wave-txt').textContent=`ВОЛНА ${wave}`;
         showPerkChoice(()=>{
-          if(gameRunId!==rid||gameState!=='play'){waveSpawning=false;return;}
+          if(gameRunId!==rid||state.phase!=='play'){waveSpawning=false;return;}
           spawnWave(wave);
           waveSpawning=false;
         });
@@ -4727,7 +4728,7 @@ async function startGame(){
   updateHPUI(); updateAmmoUI();
   resetSnowAroundPlayer();
   spawnWave(1);
-  gameState='play'; last=performance.now();
+  state.phase='play'; last=performance.now();
   syncBombBtn();
   renderer.setAnimationLoop(loop);
   startMusic('explore');
@@ -4739,7 +4740,7 @@ async function startGame(){
 
 function endGame(){
   bumpGameRun();
-  gameState='dead';
+  state.phase='dead';
   stopMusic();
   setAudioMuted(true);
   snowMesh.visible=false;
@@ -4893,10 +4894,10 @@ function syncSettingsUI(){
   if(cr){cr.value=crtEnabled?1:0;document.getElementById('set-crt-val').textContent=crtEnabled?'ВКЛ':'ВЫКЛ';}
 }
 function pauseGame(){
-  if(gameState!=='play') return;
+  if(state.phase!=='play') return;
   beginRunPauseClock();
   resetCombo();
-  gameState='paused';
+  state.phase='paused';
   renderer.setAnimationLoop(null);
   setAudioMuted(true);
   releasePointerLock();
@@ -4913,11 +4914,11 @@ function finishBossSpawn(){
   waveSpawning=false;
 }
 function resumeGame(){
-  if(gameState!=='paused') return;
+  if(state.phase!=='paused') return;
   document.getElementById('pause-overlay').style.display='none';
   endRunPauseClock();
   setAudioMuted(false);
-  gameState='play';
+  state.phase='play';
   last=performance.now();
   syncBombBtn();
   // Если пауза прервала intro босса — доспавним сейчас
@@ -4934,7 +4935,7 @@ function quitToMenu(){
   bossPending=false;
   stopMusic();
   document.getElementById('pause-overlay').style.display='none';
-  gameState='menu';
+  state.phase='menu';
   renderer.setAnimationLoop(null);
   const ol=document.getElementById('overlay'); ol.style.display='flex';
   document.body.classList.remove('playing');
