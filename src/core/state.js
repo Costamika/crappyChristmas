@@ -1,0 +1,18 @@
+export const gameState = {
+  phase: 'menu',
+  score: 0,
+  wave: 1,
+  waveSpawning: false,
+  waveActive: false,
+  bossSpawned: false,
+  bossAlive: false,
+  bossPending: false,
+  comboCount: 0,
+  comboTimer: 0,
+  comboMul: 1,
+  hpRegenTimer: 10,
+  killWatchdog: 0,
+  gameRunId: 0,
+  lastZone: '',
+  perkAfterCallback: null,
+};
