@@ -1,76 +1,19 @@
 import {ETYPES,MAX_CORPSES,CORPSE_LIFE,CORPSE_FALL,POOP_GROW,ENEMY_WINDUP,COMBO_WINDOW,WAVE_COMP,WAVE_MSG,WAVE_FAR_SPAWN,PERKS} from './config.js';
 import { gameState as state } from './core/state.js';
 import * as THREE from 'three';
-import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
-import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
-import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
-import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
-import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
+import { renderer, onResize, postfx, initComposer, anyPostFx, setContextRestoredHandler } from './engine/renderer.js';
+import { scene } from './engine/scene.js';
+import { camera } from './engine/camera.js';
+import { isMobileDevice, isTouchUI, viewSize } from './engine/viewport.js';
+let _fsGuard=0;
+setContextRestoredHandler(()=>{ if(state.phase==='play'){ last=performance.now(); renderer.setAnimationLoop(loop); } });
 
 // ══════════════════════════════════════════════════════════════
 //  ДЕРЬМОВОЕ РОЖДЕСТВО 3D — Three.js FPS Engine
 // ══════════════════════════════════════════════════════════════
 
-// ── SCENE SETUP ───────────────────────────────────────────────
-const renderer = new THREE.WebGLRenderer({canvas:document.getElementById('c'), antialias:false});
-const isMobileDevice=/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
-const isTouchUI=isMobileDevice||((navigator.maxTouchPoints||0)>1 && window.matchMedia('(pointer: coarse), (hover: none)').matches)||window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-if(isTouchUI) document.documentElement.classList.add('touch-ui');
-if(window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone) document.documentElement.classList.add('standalone');
-let _fsGuard=0;
-const maxDPR=isMobileDevice?1.0:1.5;
-function viewSize(){
-  const vv=window.visualViewport;
-  return {
-    w:Math.max(1,Math.round((vv&&vv.width)||window.innerWidth)),
-    h:Math.max(1,Math.round((vv&&vv.height)||window.innerHeight))
-  };
-}
-renderer.setPixelRatio(Math.min(window.devicePixelRatio,maxDPR));
-{
-  const vs=viewSize();
-  renderer.setSize(vs.w, vs.h);
-}
-renderer.shadowMap.enabled = false;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.8;
-function onResize(){
-  const vs=viewSize();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio,maxDPR));
-  renderer.setSize(vs.w, vs.h);
-  camera.aspect = vs.w/vs.h;
-  camera.updateProjectionMatrix();
-  if(composer){
-    composer.setPixelRatio(Math.min(window.devicePixelRatio,maxDPR));
-    composer.setSize(vs.w, vs.h);
-    updateCrtRes();
-  }
-}
-let _resizeT=0;
-function onResizeDebounced(){ clearTimeout(_resizeT); _resizeT=setTimeout(onResize,80); }
-window.addEventListener('resize', onResizeDebounced);
-window.addEventListener('orientationchange', ()=>setTimeout(onResize,300));
-if(window.visualViewport){
-  visualViewport.addEventListener('resize', onResizeDebounced);
-  visualViewport.addEventListener('scroll', ()=>{ window.scrollTo(0,0); });
-}
-
-// WebGL context loss/restore — иначе на мобильных чёрный экран без восстановления
-let ctxLost=false;
-renderer.domElement.addEventListener('webglcontextlost', e=>{
-  e.preventDefault();
-  ctxLost=true;
-  renderer.setAnimationLoop(null);
-},false);
-renderer.domElement.addEventListener('webglcontextrestored', ()=>{
-  ctxLost=false;
-  onResize();
-  if(state.phase==='play'){ last=performance.now(); renderer.setAnimationLoop(loop); }
-},false);
-
-const scene = new THREE.Scene();
 const xhairEl=document.getElementById('xhair');
-const scoreEl=document.getElementById('state.score');
+const scoreEl=document.getElementById('score');
 const bossFillEl=document.getElementById('boss-fill');
 const bossWrapEl=document.getElementById('boss-wrap');
 const ammoNumEl=document.getElementById('ammo-num');
@@ -79,83 +22,6 @@ let _lastAmmoLblDual=null;
 const _raycaster=new THREE.Raycaster();
 const _screenCenter=new THREE.Vector2(0,0);
 const _raySprites=[];
-scene.background = new THREE.Color(0x0c2848);
-scene.fog = new THREE.Fog(0x1a4880, 8, 40);
-
-const camera = new THREE.PerspectiveCamera(85, viewSize().w/viewSize().h, 0.1, 120);
-camera.position.set(16, 0.5, 16);
-
-// ── POST-PROCESSING (bloom: свечение льда, окон, гирлянд, муззл-флэша) ──
-let composer=null, bloomPass=null, bloomEnabled=false;
-let crtPass=null, crtEnabled=false;
-try{
-  const savedBloom=localStorage.getItem('xmas3d_bloom');
-  bloomEnabled = savedBloom!==null ? savedBloom==='1' : !isMobileDevice;
-}catch(e){ bloomEnabled=!isMobileDevice; }
-try{
-  const savedCrt=localStorage.getItem('xmas3d_crt');
-  crtEnabled = savedCrt!==null ? savedCrt==='1' : !isMobileDevice;
-}catch(e){ crtEnabled=!isMobileDevice; }
-
-// Лёгкий ретро/CRT-шейдер: виньетка + скан-линии + дизеринг (мягко, без «рыбьего глаза»)
-const CRTShader={
-  uniforms:{
-    tDiffuse:{value:null},
-    uRes:{value:new THREE.Vector2(1,1)},
-    uTime:{value:0},
-    uVignette:{value:1.0},
-    uScanline:{value:1.0},
-    uDither:{value:1.0},
-  },
-  vertexShader:`varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-  fragmentShader:`
-    varying vec2 vUv;
-    uniform sampler2D tDiffuse;
-    uniform vec2 uRes;
-    uniform float uTime, uVignette, uScanline, uDither;
-    float rand(vec2 c){ return fract(sin(dot(c,vec2(12.9898,78.233)))*43758.5453); }
-    void main(){
-      vec3 col=texture2D(tDiffuse,vUv).rgb;
-      // Скан-линии (привязаны к физическим пикселям экрана)
-      float sl=sin(vUv.y*uRes.y*3.14159)*0.5+0.5;
-      col*=1.0-uScanline*0.10*sl;
-      // Мягкое дрожание яркости строк (лёгкий CRT-флик)
-      col*=1.0-uScanline*0.03*sin(uTime*8.0+vUv.y*120.0);
-      // Виньетка
-      vec2 d=vUv-0.5;
-      float vig=smoothstep(0.85,0.35,dot(d,d)*2.2);
-      col*=mix(1.0,vig,uVignette*0.9);
-      // Лёгкий ordered-dither против бандинга в тёмных градиентах
-      float dz=(rand(vUv*uRes+uTime)-0.5)*uDither*(1.0/128.0);
-      col+=dz;
-      gl_FragColor=vec4(col,1.0);
-    }
-  `,
-};
-
-function initComposer(){
-  try{
-    composer=new EffectComposer(renderer);
-    composer.addPass(new RenderPass(scene,camera));
-    const res=new THREE.Vector2(window.innerWidth,window.innerHeight);
-    // strength, radius, threshold — мягкое свечение только по ярким пикселям
-    bloomPass=new UnrealBloomPass(res, 0.55, 0.5, 0.82);
-    composer.addPass(bloomPass);
-    composer.addPass(new OutputPass()); // корректная тон-компрессия + sRGB на выходе
-    crtPass=new ShaderPass(CRTShader);   // ретро-финиш поверх готового кадра
-    composer.addPass(crtPass);
-    composer.setPixelRatio(Math.min(window.devicePixelRatio,maxDPR));
-    composer.setSize(window.innerWidth,window.innerHeight);
-    updateCrtRes();
-  }catch(e){ composer=null; bloomPass=null; crtPass=null; bloomEnabled=false; crtEnabled=false; }
-}
-function updateCrtRes(){
-  if(!crtPass) return;
-  const dpr=Math.min(window.devicePixelRatio,maxDPR);
-  crtPass.uniforms.uRes.value.set(window.innerWidth*dpr,window.innerHeight*dpr);
-}
-// Композитор нужен, если включён хотя бы один эффект
-function anyPostFx(){ return (bloomEnabled||crtEnabled)&&!!composer; }
 
 // ── MAP ───────────────────────────────────────────────────────
 const MW=32, MH=32, CS=2; // cell size in world units
@@ -1437,6 +1303,7 @@ const poopPartMats=[
   new THREE.MeshLambertMaterial({color:0x3a1a08,fog:false}),
 ];
 
+let enemies=[], eprojs=[], mudParticles=[];
 let princess=null;
 const activePerks=new Set();
 let _simStamp=0;
@@ -3796,7 +3663,7 @@ function spawnPrincess(){
   scene.add(ring);
   princess={x:px,z:pz,sprite,light:pLight,ring,mudded:0,scared:0,fleeAngle:0,wanderAngle:Math.random()*Math.PI*2,wanderTimer:2,bobPhase:0};
   princessNearT=0;
-  document.getElementById('state.wave-txt').textContent='👸 ПРИНЦЕССА';
+  document.getElementById('wave-txt').textContent='👸 ПРИНЦЕССА';
   showMsg('👸 ПРИНЦЕССА! ДОГОНИ И ОБЛЕЙ ГРЯЗЬЮ! 💩');
 }
 
@@ -3834,7 +3701,7 @@ function updatePrincessMarker(){
 function finishRun(won){
   const t=runElapsed();
   const acc=runStats.shots>0?Math.round(runStats.hits/runStats.shots*100):0;
-  const rec={state.score,state.wave,time:t,kills:runStats.kills,acc,maxCombo:runStats.maxCombo,won,diff:difficulty.key};
+  const rec={score:state.score,wave:state.wave,time:t,kills:runStats.kills,acc,maxCombo:runStats.maxCombo,won,diff:difficulty.key};
   const isRecord=saveHighscore(difficulty.key,rec);
   const st=document.getElementById('ol-stats');
   st.style.display='block';
@@ -3845,7 +3712,7 @@ function finishRun(won){
     (isRecord?`<br><span style="color:#2ec95a">🏆 НОВЫЙ РЕКОРД!</span>`:'');
   updateBestLabel();
   // Отправка в онлайн-таблицу рекордов (не блокирует UI)
-  submitToLeaderboard({state.score,wave:Math.min(99,state.wave),kills:runStats.kills,acc,maxCombo:runStats.maxCombo,time:t,won},st,st.innerHTML);
+  submitToLeaderboard({score:state.score,wave:Math.min(99,state.wave),kills:runStats.kills,acc,maxCombo:runStats.maxCombo,time:t,won},st,st.innerHTML);
 }
 
 async function submitToLeaderboard(r,statEl,baseHtml){
@@ -3890,7 +3757,7 @@ function winGame(){
   document.body.classList.remove('playing');
   document.getElementById('ol-title').innerHTML='ПОБЕДА!<span>ПРИНЦЕССА СПАСЕНА 💩</span>';
   document.getElementById('ol-sub').textContent='«ТЫ ТАКОЙ ДЕРЬМОВЫЙ... НО ТЫ МОЙ ГЕРОЙ!»';
-  const sc=document.getElementById('ol-state.score'); sc.style.display='block';
+  const sc=document.getElementById('ol-score'); sc.style.display='block';
   sc.textContent=`СЧЁТ: ${state.score}  |  ВОЛНА: ${state.wave}`;
   document.getElementById('ol-btn').textContent='▶ ИГРАТЬ СНОВА';
   finishRun(true);
@@ -4558,7 +4425,7 @@ function update(dt){
       } else if(cw===4&&!state.bossSpawned&&!state.bossPending){
         state.wave=5;
         state.bossPending=true;
-        document.getElementById('state.wave-txt').textContent='☠ БОСС ☠';
+        document.getElementById('wave-txt').textContent='☠ БОСС ☠';
         showMsg('⚠ МЕГА-САНТА ПРИБЛИЖАЕТСЯ ⚠');
         state.waveActive=true;
         setTimeout(()=>{
@@ -4569,7 +4436,7 @@ function update(dt){
         },1500);
       } else if(cw<4){
         state.wave++;
-        document.getElementById('state.wave-txt').textContent=`ВОЛНА ${state.wave}`;
+        document.getElementById('wave-txt').textContent=`ВОЛНА ${state.wave}`;
         showPerkChoice(()=>{
           if(state.gameRunId!==rid||state.phase!=='play'){state.waveSpawning=false;return;}
           spawnWave(state.wave);
@@ -4710,9 +4577,9 @@ async function startGame(){
   document.getElementById('ol-stats').style.display='none';
   document.getElementById('boss-wrap').style.display='none';
   document.getElementById('reload-txt').style.display='none';
-  document.getElementById('state.score').textContent='0';
-  document.getElementById('state.wave-txt').textContent='ВОЛНА 1';
-  document.getElementById('ol-state.score').style.display='none';
+  document.getElementById('score').textContent='0';
+  document.getElementById('wave-txt').textContent='ВОЛНА 1';
+  document.getElementById('ol-score').style.display='none';
   document.getElementById('lock-hint').style.opacity=isTouchUI?'0':'1';
   document.body.classList.add('playing');
   if(!isWalkable(player.x,player.z,.35)){
@@ -4745,7 +4612,7 @@ function endGame(){
   document.body.classList.remove('playing');
   document.getElementById('ol-title').innerHTML='ТЫ УМЕР<span>GAME OVER</span>';
   document.getElementById('ol-sub').textContent='☃ СНЕГОВИКИ ПОБЕДИЛИ... ПОКА ☃';
-  const sc=document.getElementById('ol-state.score'); sc.style.display='block';
+  const sc=document.getElementById('ol-score'); sc.style.display='block';
   sc.textContent=`СЧЁТ: ${state.score}  |  ВОЛНА: ${state.wave}`;
   document.getElementById('ol-btn').textContent='▶ ЕЩЁ РАЗ';
   finishRun(false);
@@ -4883,9 +4750,9 @@ function syncSettingsUI(){
   if(sfx){sfx.value=sfxVolume;document.getElementById('set-sfx-val').textContent=Math.round(sfxVolume*100)+'%';}
   if(mus){mus.value=musicVolume;document.getElementById('set-music-val').textContent=Math.round(musicVolume*100)+'%';}
   const bl=document.getElementById('set-bloom');
-  if(bl){bl.value=bloomEnabled?1:0;document.getElementById('set-bloom-val').textContent=bloomEnabled?'ВКЛ':'ВЫКЛ';}
+  if(bl){bl.value=postfx.bloomEnabled?1:0;document.getElementById('set-bloom-val').textContent=postfx.bloomEnabled?'ВКЛ':'ВЫКЛ';}
   const cr=document.getElementById('set-crt');
-  if(cr){cr.value=crtEnabled?1:0;document.getElementById('set-crt-val').textContent=crtEnabled?'ВКЛ':'ВЫКЛ';}
+  if(cr){cr.value=postfx.crtEnabled?1:0;document.getElementById('set-crt-val').textContent=postfx.crtEnabled?'ВКЛ':'ВЫКЛ';}
 }
 function pauseGame(){
   if(state.phase!=='play') return;
@@ -4935,7 +4802,7 @@ function quitToMenu(){
   document.body.classList.remove('playing');
   document.getElementById('ol-title').innerHTML='ДЕРЬМОВОЕ<span>РОЖДЕСТВО 3D</span>';
   document.getElementById('ol-sub').textContent='☃ СПАСИ ПРИНЦЕССУ. УСТРОЙ ПРАЗДНИК. НАСРИ ВСЕМ. ☃';
-  document.getElementById('ol-state.score').style.display='none';
+  document.getElementById('ol-score').style.display='none';
   document.getElementById('ol-stats').style.display='none';
   document.getElementById('ol-btn').textContent='▶ НАЧАТЬ';
   updateBestLabel();
@@ -4951,15 +4818,15 @@ document.getElementById('quit-btn').addEventListener('click',quitToMenu);
   mus.addEventListener('input',()=>{musicVolume=parseFloat(mus.value);document.getElementById('set-music-val').textContent=Math.round(musicVolume*100)+'%';if(musicGain&&musicMode!=='none'){const now=audioCtx.currentTime;const target=(musicMode==='boss'?.4:musicMode==='combat'?.32:.24)*musicVolume;musicGain.gain.cancelScheduledValues(now);musicGain.gain.setValueAtTime(Math.max(0.0001,musicGain.gain.value),now);musicGain.gain.linearRampToValueAtTime(Math.max(0.0001,target),now+.2);}saveSettings();});
   const bl=document.getElementById('set-bloom');
   if(bl) bl.addEventListener('input',()=>{
-    bloomEnabled=parseFloat(bl.value)>=1 && !!composer;
-    document.getElementById('set-bloom-val').textContent=bloomEnabled?'ВКЛ':'ВЫКЛ';
-    try{ localStorage.setItem('xmas3d_bloom',bloomEnabled?'1':'0'); }catch(e){}
+    postfx.bloomEnabled=parseFloat(bl.value)>=1 && !!postfx.composer;
+    document.getElementById('set-bloom-val').textContent=postfx.bloomEnabled?'ВКЛ':'ВЫКЛ';
+    try{ localStorage.setItem('xmas3d_bloom',postfx.bloomEnabled?'1':'0'); }catch(e){}
   });
   const cr=document.getElementById('set-crt');
   if(cr) cr.addEventListener('input',()=>{
-    crtEnabled=parseFloat(cr.value)>=1 && !!crtPass;
-    document.getElementById('set-crt-val').textContent=crtEnabled?'ВКЛ':'ВЫКЛ';
-    try{ localStorage.setItem('xmas3d_crt',crtEnabled?'1':'0'); }catch(e){}
+    postfx.crtEnabled=parseFloat(cr.value)>=1 && !!postfx.crtPass;
+    document.getElementById('set-crt-val').textContent=postfx.crtEnabled?'ВКЛ':'ВЫКЛ';
+    try{ localStorage.setItem('xmas3d_crt',postfx.crtEnabled?'1':'0'); }catch(e){}
   });
 })();
 
@@ -4971,9 +4838,9 @@ function loop(ts){
   }
   update(dt);
   if(anyPostFx()){
-    if(bloomPass) bloomPass.enabled=bloomEnabled;
-    if(crtPass){ crtPass.enabled=crtEnabled; if(crtEnabled) crtPass.uniforms.uTime.value=ts*0.001; }
-    composer.render();
+    if(postfx.bloomPass) postfx.bloomPass.enabled=postfx.bloomEnabled;
+    if(postfx.crtPass){ postfx.crtPass.enabled=postfx.crtEnabled; if(postfx.crtEnabled) postfx.crtPass.uniforms.uTime.value=ts*0.001; }
+    postfx.composer.render();
   }else{
     renderer.render(scene,camera);
   }
