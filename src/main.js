@@ -1,4 +1,4 @@
-import {ETYPES,CORPSE_LIFE,CORPSE_FALL,COMBO_WINDOW,PERKS,FLOOR_Y,MUD_COLORS} from './config.js';
+import {ETYPES,PERKS,FLOOR_Y,MUD_COLORS} from './config.js';
 import { gameState as state } from './core/state.js';
 import { input, keyHeld, clearAllInputState, releasePointerLock, initInput } from './input/input.js';
 import { player, BASE_MAX_AMMO, BASE_RELOAD_TIME, BASE_PLAYER_SPEED, ammoState } from './player/player.js';
@@ -13,8 +13,10 @@ import { MW, MH, CS, ICE_ZONE_MZ0, ICE_ZONE_MZ1, tileIdx, tileRaw, mapAt, mapBlo
 import { mapBlockedR, isWalkable, findFloorSpot } from './world/collision.js';
 import { elfHouseWinMat, elfHouseDeco, updateSky, assetsReady, loadTextures,
   secretMeshes, doorMeshes, doorList, garlandData, garlandMesh, _garlandXform, _garlandColor } from './world/geometry.js';
-import { enemies, eprojs, ENEMY_BASE_Y, makeSpriteMesh, PRINCESS_SCALE, syncPrincessMud, syncEnemyMud,
-  clearSpawnFx, trimCorpses, removeCorpse, removeEnemyProjectile, addEnemyMudSplats } from './enemies/enemy.js';
+import { enemies, eprojs, makeSpriteMesh, PRINCESS_SCALE, syncPrincessMud, syncEnemyMud,
+  removeEnemyProjectile, addEnemyMudSplats } from './enemies/enemy.js';
+import { triggerHitStop, applyHitStop, clearHitStop, updateDmgNumbers, drawDmgNumbers, clearDmgNumbers, dmgNumbersActive, addWallSplats, updateWallSplats, clearWallSplats, removeCorpse } from './combat/effects.js';
+import { killEnemy, playerHurt, resetCombo, tickHurtSfxCD, resetHurtSfxCD, applyEnemyDamage } from './combat/damage.js';
 import { updateEnemies, aliveEnemyCount } from './enemies/ai.js';
 import { spawnWave, spawnEnemyAt, finishBossSpawn } from './enemies/spawn.js';
 let _fsGuard=0;
@@ -25,7 +27,7 @@ setContextRestoredHandler(()=>{ if(state.phase==='play'){ last=performance.now()
 // ══════════════════════════════════════════════════════════════
 
 const xhairEl=document.getElementById('xhair');
-const scoreEl=document.getElementById('score');
+export const scoreEl=document.getElementById('score');
 export const bossFillEl=document.getElementById('boss-fill');
 export const bossWrapEl=document.getElementById('boss-wrap');
 const ammoNumEl=document.getElementById('ammo-num');
@@ -166,13 +168,13 @@ export function sfxWarpIn(dist){
   o2.start(tt); o2.stop(tt+.52);
 }
 let mudParticles=[];
-let princess=null;
+export let princess=null;
 export const activePerks=new Set();
 let _simStamp=0;
 function bumpGameRun(){state.gameRunId++;}
 
 // ── HAPTICS (мобильная вибрация) ──────────────────────────────
-function vibrate(ms){ try{ if(navigator.vibrate) navigator.vibrate(ms); }catch(e){} }
+export function vibrate(ms){ try{ if(navigator.vibrate) navigator.vibrate(ms); }catch(e){} }
 
 // ── TUTORIAL (подсказки на первой волне) ──────────────────────
 const tutorialSteps=[
@@ -235,7 +237,7 @@ function saveHighscore(diffKey,rec){
   }catch(e){ return false; }
 }
 // Статистика текущего забега (время без паузы/экрана перков)
-const runStats={kills:0,shots:0,hits:0,startedAt:0,maxCombo:0,damageTaken:0,pausedAccum:0,pauseStarted:0};
+export const runStats={kills:0,shots:0,hits:0,startedAt:0,maxCombo:0,damageTaken:0,pausedAccum:0,pauseStarted:0};
 function resetRunStats(){
   runStats.kills=0;runStats.shots=0;runStats.hits=0;runStats.startedAt=performance.now();
   runStats.maxCombo=0;runStats.damageTaken=0;runStats.pausedAccum=0;runStats.pauseStarted=0;
@@ -320,72 +322,6 @@ async function lbFetchTop(diff,limit=20){
 }
 
 
-function resetCombo(){
-  if(state.comboCount>0){
-    state.comboCount=0;state.comboTimer=0;state.comboMul=1;
-    document.getElementById('combo-hud').style.display='none';
-  }
-}
-
-let hurtSfxCD=0;
-export function playerHurt(dmg,flashColor,shakeAmt,armorMul){
-  if(player.armor>0){
-    const ad=Math.min(player.armor,dmg*(armorMul??0.6));
-    player.armor-=ad;dmg-=ad;
-  }
-  player.hp=Math.max(0,player.hp-dmg);
-  runStats.damageTaken+=dmg;
-  flashHit(flashColor); addShake(shakeAmt); updateHPUI();
-  if(hurtSfxCD<=0){ sfxHurt(); hurtSfxCD=.35; vibrate(dmg>10?[30,20,30]:20); }
-  resetCombo();
-  if(princess) princessSay('playerHurt');
-  if(player.hp<=0){endGame();return true;}
-  return false;
-}
-
-function killEnemy(e){
-  if(e.dead) return;
-  if(e.spawnT>0){ e.spawnT=0; clearSpawnFx(e); if(e.sprite) e.sprite.material.opacity=1; }
-  e.dead=true;
-  e.fallT=CORPSE_FALL;
-  e.corpse=false;
-  e.corpseLife=CORPSE_LIFE;
-  e.poop=false;
-  e.poopGrowT=0;
-  e.poopSeed=Math.random()*1000;
-  e.vaporMeshes=null;
-  e.vaporPhase=0;
-  e.mudSplats=[];
-  e.sprite.visible=false;
-  if(e.hpBar) e.hpBar.visible=false;
-  if(e.shadow) e.shadow.visible=false;
-  if(e.aura) e.aura.visible=false;
-  if(e.stunStar){ if(e.stunStar.material) e.stunStar.material.dispose(); scene.remove(e.stunStar); e.stunStar=null; }
-  trimCorpses();
-  state.comboCount++;
-  state.comboTimer=COMBO_WINDOW;
-  if(state.comboCount>=3) state.comboMul=2;
-  const pmz=Math.floor(player.z/CS);
-  const reward=(e.reward+zoneKillBonus(pmz))*state.comboMul;
-  state.score+=reward;
-  scoreEl.textContent=String(Math.round(state.score));
-  runStats.kills++;
-  if(state.comboCount>runStats.maxCombo) runStats.maxCombo=state.comboCount;
-  announceKillstreak(state.comboCount);
-  if(state.comboCount>=3){
-    const el=document.getElementById('combo-hud');
-    el.style.display='block';
-    el.textContent=`💩 МЕСИВО ${state.comboCount}  ×2`;
-  }
-  state.killWatchdog=0;
-  if(princess) princessSay('enemyKilled');
-  if(e.type==='boss'){state.bossAlive=false;bossWrapEl.style.display='none';triggerHitStop(.28);vibrate([60,40,120]);}
-  flashHit('#ffdd4444');
-  addShake(e.type==='boss'?.2:.1);
-  sfxKill();
-  for(let i=0;i<6;i++) spawnMudParticle(e.x,FLOOR_Y+.05,e.z,0x6B3A1A,.35);
-}
-
 // ── AUDIO ─────────────────────────────────────────────────────
 // Web Audio API: мгновенный старт, дешёвые одновременные звуки, надёжная разблокировка iOS.
 // HTMLAudio — фолбэк, если Web Audio недоступен.
@@ -450,9 +386,9 @@ function playSfx(name,vol=1,rate=1){
 }
 function sfxShoot(){playSfx('shoot',.85);}
 function sfxHit(){playSfx('hit',.7);}
-function sfxKill(){playSfx('kill',.8);}
+export function sfxKill(){playSfx('kill',.8);}
 function sfxReload(){playSfx('reload',.75);}
-function sfxHurt(){playSfx('hurt',.9);}
+export function sfxHurt(){playSfx('hurt',.9);}
 function sfxStep(){playSfx('step',.85);}
 function enemyStompVolume(dist,type){
   const cfg=ETYPES[type]||ETYPES.grunt;
@@ -677,12 +613,23 @@ function releaseIceSteam(mesh){
   iceSteamPool.push(mesh);
 }
 
+function spawnProjTrail(x,y,z){
+  if(iceSteam.length>=MAX_ICE_STEAM) return;
+  const baseScale=.3+Math.random()*.18;
+  const mesh=acquireIceSteam();
+  mesh.scale.setScalar(baseScale);
+  mesh.position.set(x,y,z);
+  const maxLife=.45+Math.random()*.2;
+  mesh.userData={vy:-.12,vx:(Math.random()-.5)*.2,vz:(Math.random()-.5)*.2,life:maxLife,maxLife,baseScale};
+  iceSteam.push(mesh);
+}
+
 function burstSnowHit(x,z){
   spawnSnowPuff(x,z);
   spawnProjTrail(x,FLOOR_Y+.12,z);
 }
 
-function spawnMudParticle(x,y,z,color=0x6B3A1A,life=0.5){
+export function spawnMudParticle(x,y,z,color=0x6B3A1A,life=0.5){
   const mi=MUD_PARTICLE_MAT_IDX.has(color)?MUD_PARTICLE_MAT_IDX.get(color):3;
   const mesh=acquireMudMesh(mi);
   mesh.position.set(x,y,z);
@@ -716,53 +663,10 @@ function pulseXhair(){
   xhairEl.classList.add('hit-pulse');
 }
 
-// ── FLOATING DAMAGE NUMBERS + HIT-STOP + KILLSTREAK ───────────
-const dmgNums=[];
-const MAX_DMG_NUMS=24;
-const _dmgNdc=new THREE.Vector3();
-function spawnDmgNumber(x,y,z,amount,crit){
-  dmgNums.push({x,y,z,amount:Math.round(amount),life:0.85,maxLife:0.85,crit:!!crit,vy:34+Math.random()*10,dx:(Math.random()-.5)*24});
-  if(dmgNums.length>MAX_DMG_NUMS) dmgNums.shift();
-}
-function updateDmgNumbers(dt){
-  for(let i=dmgNums.length-1;i>=0;i--){
-    const d=dmgNums[i];
-    d.life-=dt;
-    if(d.life<=0) dmgNums.splice(i,1);
-  }
-}
-function drawDmgNumbers(){
-  if(!dmgNums.length) return;
-  const ctx=fxCtx, W=fxCanvas.width, H=fxCanvas.height;
-  ctx.save();
-  ctx.textAlign='center'; ctx.textBaseline='middle';
-  for(const d of dmgNums){
-    _dmgNdc.set(d.x,d.y,d.z).project(camera);
-    if(_dmgNdc.z>1) continue;
-    const t=d.life/d.maxLife;
-    const rise=(1-t)*d.vy;
-    const sx=((_dmgNdc.x+1)/2)*W+d.dx*(1-t);
-    const sy=((1-_dmgNdc.y)/2)*H-rise;
-    ctx.globalAlpha=Math.min(1,t*1.6);
-    const size=d.crit?30:22;
-    ctx.font=`bold ${size}px Oswald, sans-serif`;
-    ctx.lineWidth=4; ctx.strokeStyle='#000';
-    ctx.fillStyle=d.crit?'#ffcc22':'#fff2d8';
-    const txt=d.crit?`${d.amount}!`:`${d.amount}`;
-    ctx.strokeText(txt,sx,sy);
-    ctx.fillText(txt,sx,sy);
-  }
-  ctx.restore();
-}
-
-// Hit-stop (кратковременное замедление времени для «сочности»)
-let hitStopT=0;
-export function triggerHitStop(dur){ hitStopT=Math.max(hitStopT,dur); }
-
 // Killstreak-объявления
 const KILLSTREAK_MSG={4:'💩 ДВОЙНОЕ!',6:'💩 ТРОЙНОЕ!',9:'☠ БОЙНЯ!',13:'☠ БЕСПРЕДЕЛ!',18:'🔥 ЛЕГЕНДА!'};
 let ksEl=null;
-function announceKillstreak(count){
+export function announceKillstreak(count){
   const msg=KILLSTREAK_MSG[count];
   if(!msg) return;
   if(!ksEl) ksEl=document.getElementById('killstreak');
@@ -912,11 +816,6 @@ const PICKUP_DEFS=[
   {x:16.5,z:25.5,type:'health'},
 ];
 let pickups=[];
-const wallSplats=[];
-const wallSplatPool=[];
-const MAX_WALL_SPLATS=60;
-const wallSplatGeo=new THREE.PlaneGeometry(1,1);
-const MUD_HEX=['#3a1a08','#4a2208','#5C3A1A','#6B3A1A','#8B5E3C'];
 
 const PICKUP_GLOW={health:0xff4444,armor:0x4488ff,ammo:0xcc8833};
 
@@ -1172,63 +1071,6 @@ function castShootWallFrom(ox,oz,dx,dz,maxDist=20){
   return null;
 }
 
-function addWallSplats(hit){
-  if(!hit) return;
-  const n=4+(Math.random()*5|0);
-  const wx=hit.mx*CS, wz=hit.mz*CS;
-  for(let i=0;i<n;i++){
-    const r=(.035+Math.random()*.1)*CS;
-    const y=.15+(.12+Math.random()*.78)*1.8;
-    const wallX=Math.min(.96,Math.max(.04,hit.wallX+(Math.random()-.5)*.18));
-    const col=parseInt(MUD_HEX[(i+Math.random()*2|0)%MUD_HEX.length].slice(1),16);
-    const s=acquireWallSplat();
-    s.mat.color.setHex(col);
-    s.mat.opacity=.88;
-    s.mesh.scale.set(r*2,r*2,1);
-    const eps=.03;
-    if(hit.side===0){
-      s.mesh.position.set(wx+(mxSide(hit.mx,player.x)?CS+eps:-eps),y,wz+wallX*CS);
-      s.mesh.rotation.y=mxSide(hit.mx,player.x)?-Math.PI/2:Math.PI/2;
-    } else {
-      s.mesh.position.set(wx+wallX*CS,y,wz+(mzSide(hit.mz,player.z)?CS+eps:-eps));
-      s.mesh.rotation.y=mzSide(hit.mz,player.z)?0:Math.PI;
-    }
-    const life=5+Math.random()*5;
-    wallSplats.push({mesh:s.mesh,mat:s.mat,life,maxLife:10});
-  }
-  while(wallSplats.length>MAX_WALL_SPLATS){
-    releaseWallSplat(wallSplats.shift());
-  }
-}
-function acquireWallSplat(){
-  let s=wallSplatPool.pop();
-  if(!s){
-    const mat=new THREE.MeshBasicMaterial({transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false});
-    const mesh=new THREE.Mesh(wallSplatGeo,mat);
-    scene.add(mesh);
-    s={mesh,mat};
-  }
-  s.mesh.visible=true;
-  return s;
-}
-function releaseWallSplat(s){
-  if(!s) return;
-  s.mesh.visible=false;
-  wallSplatPool.push({mesh:s.mesh,mat:s.mat||s.mesh.material});
-}
-function mxSide(mx,px){return mx*CS+CS/2<px;}
-function mzSide(mz,pz){return mz*CS+CS/2<pz;}
-
-function updateWallSplats(dt){
-  for(let i=wallSplats.length-1;i>=0;i--){
-    const s=wallSplats[i];
-    s.life-=dt;
-    const mat=s.mat||s.mesh.material;
-    mat.opacity=Math.max(0,s.life/s.maxLife*.88);
-    if(s.life<=0){releaseWallSplat(s);wallSplats.splice(i,1);}
-  }
-}
-
 function tryRevealSecretFromHit(hit){
   if(!hit||hit.wt!==5||hit.dist>12) return;
   const mx=hit.mx, mz=hit.mz;
@@ -1454,10 +1296,7 @@ function doShoot(){
       const base=30+state.wave*3;
       const dmgMul=(e.mudded>0?1.5:1)*(dualMud?1.35:1);
       const dmg=base*dmgMul;
-      e.hp-=dmg; e.mudded=3; e.stunned=.2; e.hitFlash=.14;
-      spawnDmgNumber(e.x,ENEMY_BASE_Y+.4,e.z,dmg,dmgMul>1.4);
-      addEnemyMudSplats(e);
-      syncEnemyMud(e);
+      applyEnemyDamage(e,dmg,{stun:.2,hitFlash:.14,mudDur:3,crit:dmgMul>1.4,dmgNumY:.4});
       if(activePerks.has('mud_aoe')){
         const aoeKilled=[];
         for(let ai=0;ai<enemies.length;ai++){
@@ -1538,9 +1377,7 @@ function doMudBomb(){
     if(!losClear(player.x,player.z,e.x,e.z)) continue;
     const falloff=1-ed/9*.5;
     const dmg=(70+state.wave*4)*falloff*(e.mudded>0?1.3:1);
-    e.hp-=dmg; e.mudded=3; e.stunned=.35; e.hitFlash=.18;
-    spawnDmgNumber(e.x,ENEMY_BASE_Y+.5,e.z,dmg,true);
-    addEnemyMudSplats(e); syncEnemyMud(e);
+    applyEnemyDamage(e,dmg,{stun:.35,hitFlash:.18,mudDur:3,crit:true,dmgNumY:.5});
     for(let j=0;j<6;j++) spawnMudParticle(e.x,.4+Math.random()*.4,e.z,0x6B3A1A,.5);
     anyHit=true;
     runStats.hits++;
@@ -1568,7 +1405,7 @@ let mudStream=[], mudJetPhase=0, muzzleFlash=0, camShake=0, tankDripT=0;
 const MAX_MUD_STREAM=100;
 const muzzleSteam=[];
 
-function addShake(amt){camShake=Math.min(1,camShake+amt);}
+export function addShake(amt){camShake=Math.min(1,camShake+amt);}
 
 function getWeaponGeom(){
   const W=fxCanvas.width, H=fxCanvas.height;
@@ -1724,7 +1561,7 @@ function drawFxOverlay(wpn){
   const firing=input.isShooting||weaponKick>.04||muzzleFlash>0;
   // dmgNums рисуются на этом же canvas (drawDmgNumbers) и живут дольше струи —
   // держим канвас «грязным», пока есть цифры, иначе последняя зависает на экране
-  const busy=firing||mudStream.length||muzzleSteam.length||camShake>.01||dmgNums.length;
+  const busy=firing||mudStream.length||muzzleSteam.length||camShake>.01||dmgNumbersActive();
   // Idle: ничего не рисуем — избегаем full-screen clearRect каждый кадр
   if(!busy){
     if(_fxDirty){ ctx.clearRect(0,0,fxCanvas.width,fxCanvas.height); _fxDirty=false; }
@@ -1923,7 +1760,7 @@ const PRINCESS_LINES={
 };
 const princessSpeechEl=document.getElementById('princess-speech');
 let princessSpeechT=0,princessNearT=0;
-function princessSay(key){
+export function princessSay(key){
   if(!princess||!princessSpeechEl) return;
   const lines=PRINCESS_LINES[key];
   if(!lines) return;
@@ -2066,7 +1903,7 @@ function winGame(){
 }
 
 // ── HUD HELPERS ───────────────────────────────────────────────
-function updateHPUI(){
+export function updateHPUI(){
   document.getElementById('hp-fill').style.width=(player.hp/player.maxHp*100)+'%';
   document.getElementById('armor-fill').style.width=(player.armor/player.maxArmor*100)+'%';
   document.getElementById('hp-num').textContent=Math.max(0,Math.ceil(player.hp));
@@ -2076,7 +1913,7 @@ function updateHPUI(){
 function updateAmmoUI(){ammoNumEl.textContent=ammoState.ammo;syncBombBtn();}
 let msgT=null;
 export function showMsg(txt){const b=document.getElementById('msg');b.textContent=txt;b.style.opacity='1';if(msgT)clearTimeout(msgT);msgT=setTimeout(()=>b.style.opacity='0',2300);}
-function flashHit(color){const el=document.getElementById('hit');el.style.background=color;setTimeout(()=>el.style.background='transparent',90);}
+export function flashHit(color){const el=document.getElementById('hit');el.style.background=color;setTimeout(()=>el.style.background='transparent',90);}
 
 // Portrait
 const pCanvas=document.getElementById('portrait'), pCtx=pCanvas.getContext('2d');
@@ -2161,7 +1998,7 @@ function drawMinimap(){
 
 // ── ZONE + WAVE FLAVOR ────────────────────────────────────────
 function zoneSpeedMul(pmz){return(pmz>=ICE_ZONE_MZ0&&pmz<ICE_ZONE_MZ1)?0.9:1;}
-function zoneKillBonus(pmz){return(pmz>=14&&pmz<21)?1:0;}
+export function zoneKillBonus(pmz){return(pmz>=14&&pmz<21)?1:0;}
 function zoneHint(pmz){
   if(pmz>=ICE_ZONE_MZ0&&pmz<ICE_ZONE_MZ1) return ' — скользко (−10% скорости)';
   if(pmz>=14&&pmz<21) return ' — +1 очко за убийство';
@@ -2441,7 +2278,7 @@ function update(dt){
 
   if(enemyLaughCD>0) enemyLaughCD-=dt;
   if(enemyApproachCD>0) enemyApproachCD-=dt;
-  if(hurtSfxCD>0) hurtSfxCD-=dt;
+  tickHurtSfxCD(dt);
   if(mudBombCD>0){ mudBombCD-=dt; if(mudBombCD<=0) syncBombBtn(); }
 
   // Enemies
@@ -2604,7 +2441,7 @@ function update(dt){
   }
   updateSnow(dt);
   updateXhairHighlight(dt);
-  drawDmgNumbers();
+  drawDmgNumbers(fxCtx,fxCanvas.width,fxCanvas.height);
   drawMinimap();
 }
 
@@ -2627,7 +2464,7 @@ async function startGame(){
   eprojs.forEach(p=>removeEnemyProjectile(p));
   eprojs.length=0;
   mudParticles.forEach(p=>releaseMudMesh(p)); mudParticles=[];
-  wallSplats.forEach(s=>releaseWallSplat(s)); wallSplats.length=0;
+  clearWallSplats();
   doorOpen.fill(0); secretsRev.fill(0); elfHouseRev.fill(0); doorSfxCD=0; enemyLaughCD=0; enemyApproachCD=0;
   for(const idx in secretMeshes) if(secretMeshes[idx]) secretMeshes[idx].visible=true;
   resetElfHouse();
@@ -2652,7 +2489,7 @@ async function startGame(){
   ammoState.MAX_AMMO=BASE_MAX_AMMO; ammoState.RELOAD_TIME=BASE_RELOAD_TIME;
   player.speed=BASE_PLAYER_SPEED;
   state.hpRegenTimer=10;
-  state.killWatchdog=0; hurtSfxCD=0;
+  state.killWatchdog=0; resetHurtSfxCD();
   princessSpeechT=0; princessNearT=0;
   if(princessSpeechEl) princessSpeechEl.style.display='none';
   document.getElementById('combo-hud').style.display='none';
@@ -2663,7 +2500,7 @@ async function startGame(){
   mudStream=[];muzzleSteam.length=0;iceSteam.forEach(m=>releaseIceSteam(m));iceSteam.length=0;
   clearLightVfx();
   muzzleFlash=0;camShake=0;mudJetPhase=0;tankDripT=0;state.lastZone='';stepTimer=0;flFlickerPhase=0;
-  dmgNums.length=0; hitStopT=0; heartT=0; mudBombCD=0;
+  clearDmgNumbers(); clearHitStop(); heartT=0; mudBombCD=0;
   tutActive=false; if(tutEl()) tutEl().classList.remove('on');
   fxCtx.clearRect(0,0,fxCanvas.width,fxCanvas.height);
   player.x=16*CS+CS/2; player.z=19*CS+CS/2; player.angle=0; player.pitch=0;
@@ -2696,7 +2533,7 @@ async function startGame(){
   }
 }
 
-function endGame(){
+export function endGame(){
   bumpGameRun();
   state.phase='dead';
   stopMusic();
@@ -2920,10 +2757,7 @@ document.getElementById('quit-btn').addEventListener('click',quitToMenu);
 
 function loop(ts){
   let dt=Math.min((ts-last)/1000,.05); last=ts;
-  if(hitStopT>0){
-    hitStopT-=dt;
-    dt*=.25; // замедление времени для «сочности» киллов
-  }
+  dt=applyHitStop(dt); // замедление времени для «сочности» киллов
   update(dt);
   if(anyPostFx()){
     if(postfx.bloomPass) postfx.bloomPass.enabled=postfx.bloomEnabled;

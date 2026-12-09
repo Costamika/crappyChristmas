@@ -1,14 +1,17 @@
 // ── ENEMY (спрайты, визуал, трупы, HP-бары, телепорт при спавне) ──
 import * as THREE from 'three';
-import { MAX_CORPSES, CORPSE_LIFE, CORPSE_FALL, POOP_GROW, FLOOR_Y, MUD_COLORS } from '../config.js';
+import { FLOOR_Y, MUD_COLORS } from '../config.js';
 import { scene } from '../engine/scene.js';
 import { camera } from '../engine/camera.js';
 import { ENEMY_TEX } from '../world/geometry.js';
 import { canvasFromImage } from '../world/textures.js';
 import { player } from '../player/player.js';
-import { losClear, triggerHitStop, sfxEnemyStomp } from '../main.js';
+import { losClear, sfxEnemyStomp } from '../main.js';
+import { triggerHitStop } from '../combat/effects.js';
 
 const _camRight=new THREE.Vector3();
+export const enemies=[];
+export const eprojs=[];
 // ── ENEMY SYSTEM ─────────────────────────────────────────────
 function makeSpriteCanvas(type){
   const c=document.createElement('canvas'); c.width=128; c.height=192;
@@ -490,159 +493,6 @@ export function updateEnemyVisual(e,dt,dist,losOverride){
   }
 }
 
-const corpseBlobGeo=new THREE.SphereGeometry(1,6,5);
-const corpseBlobMat=new THREE.MeshBasicMaterial({color:0x5c3a1a,depthWrite:false,fog:false});
-const vaporMat=new THREE.SpriteMaterial({color:0x5ac83c,transparent:true,opacity:.35,depthWrite:false,fog:false});
-const poopLumpGeo=new THREE.SphereGeometry(1,8,6);
-const poopPartMats=[
-  new THREE.MeshLambertMaterial({color:0x4a2208,fog:false}),
-  new THREE.MeshLambertMaterial({color:0x5c3a1a,fog:false}),
-  new THREE.MeshLambertMaterial({color:0x3a1a08,fog:false}),
-];
-
-export const enemies=[];
-export const eprojs=[];
-
-function poopRng(seed,n){
-  return Math.abs(Math.sin(seed*12.9898+n*78.233)*43758.5453)%1;
-}
-
-function corpsePileSize(e){
-  const mul=e.type==='boss'?1.15:e.type==='elite'?0.85:0.7;
-  return Math.max(0.75,e.r*mul*2.8);
-}
-
-function makePoopPile(e){
-  const g=new THREE.Group();
-  const seed=e.poopSeed||0;
-  const ox=(poopRng(seed,0)-.5)*.22;
-  const parts=[
-    {mat:0,sx:.42,sy:.13,sz:.36,x:ox*.28,y:.13,z:0},
-    {mat:1,sx:.32,sy:.2,sz:.3,x:0,y:.2,z:0},
-    {mat:2,sx:.5,sy:.08,sz:.42,x:ox*.18,y:.08,z:.06},
-  ];
-  for(const p of parts){
-    const m=new THREE.Mesh(poopLumpGeo,poopPartMats[p.mat]);
-    m.position.set(p.x,p.y,p.z);
-    m.scale.set(p.sx,p.sy,p.sz);
-    g.add(m);
-  }
-  return g;
-}
-
-function spawnStinkVapor(e){
-  e.vaporPhase=0;
-  const n=e.type==='boss'?4:3;
-  e.vaporMeshes=Array.from({length:n},()=>{
-    const sprite=new THREE.Sprite(vaporMat.clone());
-    scene.add(sprite);
-    return{
-      sprite,
-      xOff:(Math.random()-.5)*.8,
-      speed:.3+Math.random()*.35,
-      sz:.15+Math.random()*.18,
-      phase:Math.random(),
-    };
-  });
-}
-
-export function removeCorpse(e){
-  if(e.spawnFx) clearSpawnFx(e);
-  if(e.sprite){
-    // mudTex — уникальный; origTex из ENEMY_TEX — общий, не dispose
-    if(e.sprite.userData?.mudTex){ e.sprite.userData.mudTex.dispose(); e.sprite.userData.mudTex=null; }
-    if(e.sprite.material) e.sprite.material.dispose();
-    scene.remove(e.sprite); e.sprite=null;
-  }
-  if(e.hpBar){
-    if(e.hpBar.material?.map) e.hpBar.material.map.dispose();
-    if(e.hpBar.material) e.hpBar.material.dispose();
-    scene.remove(e.hpBar); e.hpBar=null;
-  }
-  if(e.shadow){ if(e.shadow.material) e.shadow.material.dispose(); scene.remove(e.shadow); e.shadow=null; }
-  if(e.aura){ if(e.aura.material) e.aura.material.dispose(); scene.remove(e.aura); e.aura=null; }
-  if(e.stunStar){ if(e.stunStar.material) e.stunStar.material.dispose(); scene.remove(e.stunStar); e.stunStar=null; }
-  if(e.fallMesh){ scene.remove(e.fallMesh); e.fallMesh=null; } // shared geo/mat
-  if(e.poopPile){ scene.remove(e.poopPile); e.poopPile=null; }
-  if(e.vaporMeshes){
-    e.vaporMeshes.forEach(v=>{ if(v.sprite?.material) v.sprite.material.dispose(); scene.remove(v.sprite); });
-    e.vaporMeshes=null;
-  }
-}
-
-export function trimCorpses(){
-  let guard=0;
-  while(enemies.filter(x=>x.dead).length>MAX_CORPSES&&guard++<20){
-    let victim=null, minKey=Infinity, vIdx=-1;
-    for(let i=0;i<enemies.length;i++){
-      const c=enemies[i];
-      if(!c.dead) continue;
-      const key=c.corpse?c.corpseLife:c.fallT;
-      if(key<minKey){minKey=key;victim=c;vIdx=i;}
-    }
-    if(vIdx<0) break;
-    removeCorpse(victim);
-    enemies.splice(vIdx,1);
-  }
-}
-
-export function updateCorpse(e,dt){
-  const sz=corpsePileSize(e);
-
-  if(e.fallT>0){
-    e.fallT=Math.max(0,e.fallT-dt);
-    const fallProg=1-e.fallT/CORPSE_FALL;
-    if(!e.fallMesh){
-      e.fallMesh=new THREE.Mesh(corpseBlobGeo,corpseBlobMat);
-      scene.add(e.fallMesh);
-    }
-    e.fallMesh.visible=true;
-    const blobW=sz*(.55+fallProg*.2);
-    const blobH=sz*(.35+fallProg*.55);
-    e.fallMesh.position.set(e.x,FLOOR_Y+blobH*.5+sz*(1-fallProg)*.35,e.z);
-    e.fallMesh.scale.set(blobW,blobH,blobW*.85);
-    if(e.fallT<=0){
-      e.corpse=true;
-      if(!e.poop){
-        e.poop=true;
-        e.poopGrowT=POOP_GROW;
-        spawnStinkVapor(e);
-        if(e.fallMesh) e.fallMesh.visible=false;
-        if(!e.poopPile){
-          e.poopPile=makePoopPile(e);
-          scene.add(e.poopPile);
-        }
-        e.poopPile.visible=true;
-      }
-    }
-    return;
-  }
-
-  if(e.poopGrowT>0) e.poopGrowT=Math.max(0,e.poopGrowT-dt);
-  const grow=e.poopGrowT>0?1-e.poopGrowT/POOP_GROW:1;
-  if(e.poopPile){
-    const ps=sz*(.35+grow*.65);
-    e.poopPile.position.set(e.x,FLOOR_Y,e.z);
-    e.poopPile.scale.set(ps,ps,ps);
-    e.poopPile.visible=true;
-  }
-  if(e.vaporMeshes){
-    e.vaporPhase=(e.vaporPhase||0)+dt*.85;
-    const dist=Math.hypot(e.x-player.x,e.z-player.z);
-    const pileTop=FLOOR_Y+sz*.22;
-    for(const v of e.vaporMeshes){
-      const rise=(v.phase+e.vaporPhase*v.speed)%1;
-      const fade=1-rise;
-      v.sprite.visible=dist<16;
-      v.sprite.position.set(e.x+v.xOff*sz*.4,pileTop+sz*(.15+rise*1.1),e.z);
-      const vs=Math.max(.12,sz*v.sz*.65);
-      v.sprite.scale.set(vs,vs*.55,1);
-      v.sprite.material.opacity=Math.max(.08,fade*.55);
-    }
-  }
-  e.corpseLife-=dt;
-}
-
 export function makeHPBar(){
   const c=document.createElement('canvas'); c.width=64; c.height=8;
   const ctx=c.getContext('2d');
@@ -715,17 +565,6 @@ function getEprojGlowMat(){
     eprojGlowMat=new THREE.SpriteMaterial({map:getEprojGlowTex(),transparent:true,depthWrite:false,fog:true,opacity:.75});
   }
   return eprojGlowMat;
-}
-
-function spawnProjTrail(x,y,z){
-  if(iceSteam.length>=MAX_ICE_STEAM) return;
-  const baseScale=.3+Math.random()*.18;
-  const mesh=acquireIceSteam();
-  mesh.scale.setScalar(baseScale);
-  mesh.position.set(x,y,z);
-  const maxLife=.45+Math.random()*.2;
-  mesh.userData={vy:-.12,vx:(Math.random()-.5)*.2,vz:(Math.random()-.5)*.2,life:maxLife,maxLife,baseScale};
-  iceSteam.push(mesh);
 }
 
 export function spawnEnemyProjectile(x,y,z,vx,vz,dmg,boss=false){

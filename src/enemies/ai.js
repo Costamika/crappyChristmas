@@ -3,8 +3,10 @@ import { ETYPES, ENEMY_WINDUP } from '../config.js';
 import { gameState as state } from '../core/state.js';
 import { player } from '../player/player.js';
 import { moveEnemy, mapBlockedR, findFloorSpot } from '../world/collision.js';
-import { playerHurt, showMsg, activePerks, losClear, sfxEnemyAttack, sfxEnemyStomp, sfxEnemyApproach, bossWrapEl, bossFillEl } from '../main.js';
-import { enemies, eprojs, spawnEnemyProjectile, updateEnemySpawnFx, updateEnemyVisual, updateHPBar, syncEnemyMud, updateStunStar, updateCorpse, removeCorpse } from './enemy.js';
+import { showMsg, activePerks, losClear, sfxEnemyAttack, sfxEnemyStomp, sfxEnemyApproach, bossWrapEl, bossFillEl } from '../main.js';
+import { playerHurt } from '../combat/damage.js';
+import { enemies, eprojs, spawnEnemyProjectile, updateEnemySpawnFx, updateEnemyVisual, updateHPBar, syncEnemyMud, updateStunStar } from './enemy.js';
+import { updateCorpse, removeCorpse } from '../combat/effects.js';
 
 export function enemyShoots(type){return ETYPES[type]?.shootR!=null;}
 
