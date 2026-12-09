@@ -3,84 +3,10 @@ import { gameState as state } from '../core/state.js';
 import { difficulty } from '../progression/difficulty.js';
 import { runStats, runElapsed, fmtTime } from '../progression/scoring.js';
 
-// ── PROGRESSION: HIGH SCORES ─────────────────────────────────
-const HS_KEY='dcx3d_highscores_v1';
-function loadHighscores(){
-  try{ return JSON.parse(localStorage.getItem(HS_KEY))||{}; }catch(e){ return {}; }
-}
-function saveHighscore(diffKey,rec){
-  try{
-    const all=loadHighscores();
-    const prev=all[diffKey]||{score:0,wave:0,time:0,kills:0};
-    const better=(rec.score>prev.score);
-    if(better) all[diffKey]=rec;
-    localStorage.setItem(HS_KEY,JSON.stringify(all));
-    return better;
-  }catch(e){ return false; }
-}
-// ── ONLINE LEADERBOARD (PHP + SQLite backend) ─────────────────
-const LB={
-  url:'stats.php',
-  nameKey:'dcx3d_name',
-  localKey:'dcx3d_localboard_v1',
-  enabled:true,
-};
+import { loadHighscores, saveHighscore, lbGetName, lbSetName, lbSubmit, lbFetchTop, LB } from '../services/leaderboard.js';
+
 let lbSubmitToken=0;
 export function bumpLbSubmitToken(){ lbSubmitToken++; }
-function lbGetName(){
-  try{ return localStorage.getItem(LB.nameKey)||''; }catch(e){ return ''; }
-}
-function lbSetName(n){
-  try{ localStorage.setItem(LB.nameKey,(n||'').slice(0,16)); }catch(e){}
-}
-function lbLocalLoad(){
-  try{
-    const d=JSON.parse(localStorage.getItem(LB.localKey)||'{}');
-    return {easy:Array.isArray(d.easy)?d.easy:[],normal:Array.isArray(d.normal)?d.normal:[],hard:Array.isArray(d.hard)?d.hard:[]};
-  }catch(e){ return {easy:[],normal:[],hard:[]}; }
-}
-function lbLocalInsert(rec){
-  const data=lbLocalLoad();
-  const diff=rec.diff||'normal';
-  const row={
-    name:rec.name,score:rec.score|0,wave:rec.wave|0,kills:rec.kills|0,
-    acc:rec.acc|0,combo:rec.combo|0,time:rec.time|0,won:rec.won?1:0,
-    ts:(Date.now()/1000)|0,
-  };
-  const arr=(data[diff]||[]).concat(row);
-  arr.sort((a,b)=>b.score-a.score||a.ts-b.ts);
-  data[diff]=arr.slice(0,20);
-  try{ localStorage.setItem(LB.localKey,JSON.stringify(data)); }catch(e){}
-  const rank=data[diff].findIndex(r=>r.ts===row.ts&&r.name===row.name&&r.score===row.score)+1;
-  return {ok:true,rank,rows:data[diff].slice(0,20),local:true};
-}
-async function lbSubmit(rec){
-  if(!LB.enabled) return lbLocalInsert(rec);
-  try{
-    const res=await fetch(`${LB.url}?action=submit`,{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(rec),
-    });
-    let j=null;
-    try{ j=await res.json(); }catch(_){}
-    if(res.status===429||(j&&j.err==='rate')) return {ok:false,err:'rate',status:429};
-    if(j&&j.err==='sig') return {ok:false,err:'sig',status:res.status||403};
-    if(res.ok&&j&&j.ok) return j;
-  }catch(e){}
-  return lbLocalInsert(rec);
-}
-async function lbFetchTop(diff,limit=20){
-  const localRows=()=> (lbLocalLoad()[diff]||[]).slice(0,limit);
-  if(!LB.enabled) return {ok:true,rows:localRows(),local:true};
-  try{
-    const res=await fetch(`${LB.url}?action=top&diff=${encodeURIComponent(diff)}&limit=${limit}`);
-    let j=null;
-    try{ j=await res.json(); }catch(_){}
-    if(res.ok&&j&&j.ok) return {ok:true,rows:j.rows||[]};
-  }catch(e){}
-  return {ok:true,rows:localRows(),local:true};
-}
 
 export function finishRun(won){
   const t=runElapsed();

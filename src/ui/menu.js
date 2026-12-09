@@ -3,6 +3,7 @@ import { DIFFICULTY, difficulty, setDifficulty } from '../progression/difficulty
 import { isTouchUI } from '../engine/viewport.js';
 import { onResize } from '../engine/renderer.js';
 import { updateBestLabel } from './leaderboard.js';
+import { storageGet, storageSet } from '../services/storage.js';
 import { startGame } from '../main.js';
 
 let _fsGuard=0;
@@ -10,7 +11,7 @@ export function getFsGuard(){ return _fsGuard; }
 
 function selectDifficulty(key){
   setDifficulty(key);
-  try{ localStorage.setItem('dcx3d_diff',key); }catch(e){}
+  storageSet('dcx3d_diff',key);
   document.querySelectorAll('.diff-btn').forEach(b=>b.classList.toggle('sel',b.dataset.diff===key));
   updateBestLabel();
   if(window.__lbSyncTab) window.__lbSyncTab(difficulty.key);
@@ -20,7 +21,7 @@ document.querySelectorAll('.diff-btn').forEach(b=>{
 });
 (function initDifficulty(){
   let saved='normal';
-  try{ saved=localStorage.getItem('dcx3d_diff')||'normal'; }catch(e){}
+  saved=storageGet('dcx3d_diff')||'normal';
   if(!DIFFICULTY[saved]) saved='normal';
   selectDifficulty(saved);
 })();

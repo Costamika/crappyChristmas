@@ -1,5 +1,6 @@
 import {ETYPES,FLOOR_Y,MUD_COLORS,MUD_BOMB_COST} from './config.js';
 import { gameState as state } from './core/state.js';
+import { storageGet, storageSet } from './services/storage.js';
 import { input, keyHeld, clearAllInputState, releasePointerLock, initInput } from './input/input.js';
 import { player, BASE_MAX_AMMO, BASE_RELOAD_TIME, BASE_PLAYER_SPEED, ammoState } from './player/player.js';
 import * as THREE from 'three';
@@ -170,13 +171,13 @@ const tutorialStepsTouch=[
   {msg:'⚡ Убивай подряд — растёт комбо ×2',t:3.6},
 ];
 let tutStep=-1,tutTimer=0,tutActive=false,tutSeen=false;
-try{ tutSeen=localStorage.getItem('dcx3d_tutseen')==='1'; }catch(e){}
+tutSeen=storageGet('dcx3d_tutseen')==='1';
 const tutEl=()=>document.getElementById('tutorial');
 function endTutorial(){
   tutActive=false;
   const el=tutEl(); if(el) el.classList.remove('on');
   tutSeen=true;
-  try{ localStorage.setItem('dcx3d_tutseen','1'); }catch(e){}
+  storageSet('dcx3d_tutseen','1');
 }
 function startTutorial(){
   if(tutSeen) return;

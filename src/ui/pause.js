@@ -11,17 +11,18 @@ import { finishBossSpawn } from '../enemies/spawn.js';
 import { bumpGameRun, restartLoop } from '../main.js';
 import { syncBombBtn } from './hud.js';
 import { updateBestLabel } from './leaderboard.js';
+import { storageGetJSON, storageSetJSON, storageSet } from '../services/storage.js';
 
 // Настройки (сохраняются)
 export let mouseSens=1.0;
-try{
-  const s=JSON.parse(localStorage.getItem('dcx3d_settings')||'{}');
+{
+  const s=storageGetJSON('dcx3d_settings',{});
   if(typeof s.sens==='number') mouseSens=Math.max(.3,Math.min(2.5,s.sens));
   if(typeof s.sfx==='number') audioVolume.sfx=Math.max(0,Math.min(1,s.sfx));
   if(typeof s.music==='number') audioVolume.music=Math.max(0,Math.min(1,s.music));
-}catch(e){}
+}
 function saveSettings(){
-  try{ localStorage.setItem('dcx3d_settings',JSON.stringify({sens:mouseSens,sfx:audioVolume.sfx,music:audioVolume.music})); }catch(e){}
+  storageSetJSON('dcx3d_settings',{sens:mouseSens,sfx:audioVolume.sfx,music:audioVolume.music});
 }
 export function getMouseSens(){ return mouseSens; }
 
@@ -91,12 +92,12 @@ document.getElementById('quit-btn').addEventListener('click',quitToMenu);
   if(bl) bl.addEventListener('input',()=>{
     postfx.bloomEnabled=parseFloat(bl.value)>=1 && !!postfx.composer;
     document.getElementById('set-bloom-val').textContent=postfx.bloomEnabled?'ВКЛ':'ВЫКЛ';
-    try{ localStorage.setItem('xmas3d_bloom',postfx.bloomEnabled?'1':'0'); }catch(e){}
+    storageSet('xmas3d_bloom',postfx.bloomEnabled?'1':'0');
   });
   const cr=document.getElementById('set-crt');
   if(cr) cr.addEventListener('input',()=>{
     postfx.crtEnabled=parseFloat(cr.value)>=1 && !!postfx.crtPass;
     document.getElementById('set-crt-val').textContent=postfx.crtEnabled?'ВКЛ':'ВЫКЛ';
-    try{ localStorage.setItem('xmas3d_crt',postfx.crtEnabled?'1':'0'); }catch(e){}
+    storageSet('xmas3d_crt',postfx.crtEnabled?'1':'0');
   });
 })();

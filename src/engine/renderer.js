@@ -7,6 +7,7 @@ import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 import { isMobileDevice, maxDPR, viewSize } from './viewport.js';
 import { scene } from './scene.js';
 import { camera } from './camera.js';
+import { storageGet } from '../services/storage.js';
 
 export const renderer = new THREE.WebGLRenderer({canvas:document.getElementById('c'), antialias:false});
 renderer.setPixelRatio(Math.min(window.devicePixelRatio,maxDPR));
@@ -55,14 +56,12 @@ renderer.domElement.addEventListener('webglcontextrestored', ()=>{
   if(contextRestoredHandler) contextRestoredHandler();
 },false);
 
-try{
-  const savedBloom=localStorage.getItem('xmas3d_bloom');
+{
+  const savedBloom=storageGet('xmas3d_bloom');
   postfx.bloomEnabled = savedBloom!==null ? savedBloom==='1' : !isMobileDevice;
-}catch(e){ postfx.bloomEnabled=!isMobileDevice; }
-try{
-  const savedCrt=localStorage.getItem('xmas3d_crt');
+  const savedCrt=storageGet('xmas3d_crt');
   postfx.crtEnabled = savedCrt!==null ? savedCrt==='1' : !isMobileDevice;
-}catch(e){ postfx.crtEnabled=!isMobileDevice; }
+}
 
 const CRTShader={
   uniforms:{
