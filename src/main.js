@@ -32,6 +32,7 @@ import { princess, princessSay, updatePrincessHUD, updatePrincessMarker, updateP
 import { finishRun, bumpLbSubmitToken } from './ui/leaderboard.js';
 import { pauseGame, resumeGame, getMouseSens, mouseSens } from './ui/pause.js';
 import { getFsGuard } from './ui/menu.js';
+import { perfBeginFrame, perfEndFrame } from './perf.js';
 setContextRestoredHandler(()=>{ if(state.phase==='play'){ last=performance.now(); renderer.setAnimationLoop(loop); } });
 
 // ══════════════════════════════════════════════════════════════
@@ -1781,6 +1782,7 @@ export function endGame(){
 }
 
 function loop(ts){
+  perfBeginFrame(ts);
   let dt=Math.min((ts-last)/1000,.05); last=ts;
   dt=applyHitStop(dt); // замедление времени для «сочности» киллов
   update(dt);
@@ -1791,6 +1793,7 @@ function loop(ts){
   }else{
     renderer.render(scene,camera);
   }
+  perfEndFrame();
 }
 initComposer();
 initInput({
