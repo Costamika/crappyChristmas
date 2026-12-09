@@ -1076,23 +1076,6 @@ function spawnIceSteamAt(x,z){
 }
 function spawnIceSteam(){ spawnIceSteamAt(player.x+(Math.random()-.5)*5,player.z+(Math.random()-.5)*5); }
 function spawnIceSteamFor(e){ if(e&&e.mudded>0) spawnIceSteamAt(e.x,e.z); }
-  const px=player.x+(Math.random()-.5)*5;
-  const pz=player.z+(Math.random()-.5)*5;
-  const baseScale=.85+Math.random()*.5;
-  const mesh=acquireIceSteam();
-  mesh.scale.setScalar(baseScale);
-  mesh.position.set(px,2.8+Math.random()*.6,pz);
-  const maxLife=1.4+Math.random()*.5;
-  mesh.userData={
-    vy:-(.7+Math.random()*.5),
-    vx:(Math.random()-.5)*.35,
-    vz:(Math.random()-.5)*.35,
-    life:maxLife,
-    maxLife,
-    baseScale,
-  };
-  iceSteam.push(mesh);
-}
 
 function drawMudJet(wpn,nxUse,nyUse){
   const firing=input.isShooting||weaponKick>.04||muzzleFlash>0;
