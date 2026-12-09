@@ -6,11 +6,9 @@ import { player } from '../player/player.js';
 import { CS } from '../world/map.js';
 import { clearSpawnFx, addEnemyMudSplats, syncEnemyMud, ENEMY_BASE_Y } from '../enemies/enemy.js';
 import { triggerHitStop, trimCorpses, spawnDmgNumber } from './effects.js';
-import {
-  flashHit, addShake,
-  spawnMudParticle, announceKillstreak, princessSay, bossWrapEl,
-  updateHPUI, endGame, princess
-} from '../main.js';
+import { addShake, spawnMudParticle, endGame } from '../main.js';
+import { flashHit, announceKillstreak, bossWrapEl, updateHPUI } from '../ui/hud.js';
+import { princessSay, princess } from '../ui/princess.js';
 import { vibrate } from '../audio/haptics.js';
 import { sfxKill, sfxHurt } from '../audio/sfx.js';
 import { runStats, scoreEl } from '../progression/scoring.js';

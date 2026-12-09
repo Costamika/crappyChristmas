@@ -5,7 +5,7 @@ import { scene } from '../engine/scene.js';
 import { CS, SPAWN_ZONES, cellFree } from '../world/map.js';
 import { resolveSpawnPos, mapBlockedR } from '../world/collision.js';
 import { player } from '../player/player.js';
-import { showMsg } from '../main.js';
+import { showMsg } from '../ui/hud.js';
 import { sfxEnemyAttack, sfxWarpIn } from '../audio/sfx.js';
 import { difficulty } from '../progression/difficulty.js';
 import { enemies, ENEMY_BASE_Y, makeSpriteMesh, setEnemySpriteScale, makeEnemyShadow, makeEnemyAura, makeHPBar, attachSpawnFx } from './enemy.js';

@@ -42,3 +42,6 @@ export const PERKS = [
 // Вертикаль снежного пола (plane y=-0.5)
 export const FLOOR_Y=-0.48;
 export const MUD_COLORS=['#3a1a08','#4a2208','#5C3A1A','#6B3A1A','#8B5E3C','#7a4a20'];
+
+// Грязевая бомба (F): сколько зарядов стоит
+export const MUD_BOMB_COST=3;

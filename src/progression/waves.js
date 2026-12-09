@@ -3,7 +3,8 @@ import { ICE_ZONE_MZ0, ICE_ZONE_MZ1 } from '../world/map.js';
 import { gameState as state } from '../core/state.js';
 import { spawnWave, finishBossSpawn } from '../enemies/spawn.js';
 import { aliveEnemyCount } from '../enemies/ai.js';
-import { showMsg, spawnPrincess, princess } from '../main.js';
+import { showMsg } from '../ui/hud.js';
+import { spawnPrincess, princess } from '../ui/princess.js';
 import { showPerkChoice } from './perks.js';
 
 export function zoneSpeedMul(pmz){return(pmz>=ICE_ZONE_MZ0&&pmz<ICE_ZONE_MZ1)?0.9:1;}

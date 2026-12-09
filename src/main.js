@@ -1,4 +1,4 @@
-import {ETYPES,FLOOR_Y,MUD_COLORS} from './config.js';
+import {ETYPES,FLOOR_Y,MUD_COLORS,MUD_BOMB_COST} from './config.js';
 import { gameState as state } from './core/state.js';
 import { input, keyHeld, clearAllInputState, releasePointerLock, initInput } from './input/input.js';
 import { player, BASE_MAX_AMMO, BASE_RELOAD_TIME, BASE_PLAYER_SPEED, ammoState } from './player/player.js';
@@ -19,32 +19,32 @@ import { triggerHitStop, applyHitStop, clearHitStop, updateDmgNumbers, drawDmgNu
 import { killEnemy, playerHurt, resetCombo, tickHurtSfxCD, resetHurtSfxCD, applyEnemyDamage } from './combat/damage.js';
 import { updateEnemies, aliveEnemyCount } from './enemies/ai.js';
 import { spawnWave, spawnEnemyAt, finishBossSpawn } from './enemies/spawn.js';
-import { DIFFICULTY, difficulty, setDifficulty } from './progression/difficulty.js';
+import { difficulty } from './progression/difficulty.js';
 import { addScore, runStats, resetRunStats, beginRunPauseClock, endRunPauseClock, runElapsed, fmtTime } from './progression/scoring.js';
 import { zoneSpeedMul, zoneHint, updateWaveProgression } from './progression/waves.js';
 import { activePerks, tickHpRegen } from './progression/perks.js';
-import { audioVolume, unlockAudio, setAudioMuted, toggleUserMute } from './audio/audio.js';
+import { unlockAudio, setAudioMuted, toggleUserMute } from './audio/audio.js';
 import { sfxCd, playSfx, sfxShoot, sfxHit, sfxReload, sfxStep, sfxEnemyAttack, sfxDoorOpen } from './audio/sfx.js';
-import { startMusic, stopMusic, updateMusicState, tickHeartbeat, resetHeartbeat, applyMusicVolume } from './audio/music.js';
-let _fsGuard=0;
+import { startMusic, stopMusic, updateMusicState, tickHeartbeat, resetHeartbeat } from './audio/music.js';
+import { xhairEl, bombBtn, updateHPUI, updateAmmoUI, showMsg, flashHit, pulseBossBar, pulseXhair, syncBombBtn, drawMinimap, markMinimapDirty, tickXhairPulse, clearXhairPulse, setAmmoLabel } from './ui/hud.js';
+import { princess, princessSay, updatePrincessHUD, updatePrincessMarker, updatePrincessSpeech, tickPrincessNear, resetPrincess, resetPrincessSpeech } from './ui/princess.js';
+import { finishRun, bumpLbSubmitToken } from './ui/leaderboard.js';
+import { pauseGame, resumeGame, getMouseSens, mouseSens } from './ui/pause.js';
+import { getFsGuard } from './ui/menu.js';
 setContextRestoredHandler(()=>{ if(state.phase==='play'){ last=performance.now(); renderer.setAnimationLoop(loop); } });
 
 // ══════════════════════════════════════════════════════════════
 //  ДЕРЬМОВОЕ РОЖДЕСТВО 3D — Three.js FPS Engine
 // ══════════════════════════════════════════════════════════════
 
-const xhairEl=document.getElementById('xhair');
-export const bossFillEl=document.getElementById('boss-fill');
-export const bossWrapEl=document.getElementById('boss-wrap');
-const ammoNumEl=document.getElementById('ammo-num');
-const _ammoLblEl=document.getElementById('ammo-lbl');
 let _lastAmmoLblDual=null;
 const _raycaster=new THREE.Raycaster();
 const _screenCenter=new THREE.Vector2(0,0);
 const _raySprites=[];
 
 let dualMud=false, secretWeaponTaken=false, secretWeaponPickup=null;
-let elfHouseHits=0, elfHouseBroken=false;
+let elfHouseHits=0;
+export let elfHouseBroken=false;
 
 // ── LIGHTING ──────────────────────────────────────────────────
 const hemiLight=new THREE.HemisphereLight(0x6699cc,0x1a3058,0.58);
@@ -145,7 +145,7 @@ function resetSnowAroundPlayer(){
   }
 }
 
-const _moveFwd=new THREE.Vector3(), _moveRight=new THREE.Vector3(), _upY=new THREE.Vector3(0,1,0), _princessNdc=new THREE.Vector3(), _toPrincess=new THREE.Vector3();
+const _moveFwd=new THREE.Vector3(), _moveRight=new THREE.Vector3(), _upY=new THREE.Vector3(0,1,0);
 function playerMoveBasis(){
   const sin=Math.sin(player.angle), cos=Math.cos(player.angle);
   _moveFwd.set(-sin,0,-cos);
@@ -153,9 +153,8 @@ function playerMoveBasis(){
 }
 
 let mudParticles=[];
-export let princess=null;
 let _simStamp=0;
-function bumpGameRun(){state.gameRunId++;}
+export function bumpGameRun(){state.gameRunId++;}
 
 // ── TUTORIAL (подсказки на первой волне) ──────────────────────
 const tutorialSteps=[
@@ -195,85 +194,6 @@ function updateTutorial(dt){
   el.classList.add('on');
   tutTimer=steps[tutStep].t;
 }
-
-// ── PROGRESSION: HIGH SCORES ─────────────────────────────────
-const HS_KEY='dcx3d_highscores_v1';
-function loadHighscores(){
-  try{ return JSON.parse(localStorage.getItem(HS_KEY))||{}; }catch(e){ return {}; }
-}
-function saveHighscore(diffKey,rec){
-  try{
-    const all=loadHighscores();
-    const prev=all[diffKey]||{score:0,wave:0,time:0,kills:0};
-    const better=(rec.score>prev.score);
-    if(better) all[diffKey]=rec;
-    localStorage.setItem(HS_KEY,JSON.stringify(all));
-    return better;
-  }catch(e){ return false; }
-}
-// ── ONLINE LEADERBOARD (PHP + SQLite backend) ─────────────────
-const LB={
-  url:'stats.php',
-  nameKey:'dcx3d_name',
-  localKey:'dcx3d_localboard_v1',
-  enabled:true,
-};
-let lbSubmitToken=0;
-function lbGetName(){
-  try{ return localStorage.getItem(LB.nameKey)||''; }catch(e){ return ''; }
-}
-function lbSetName(n){
-  try{ localStorage.setItem(LB.nameKey,(n||'').slice(0,16)); }catch(e){}
-}
-function lbLocalLoad(){
-  try{
-    const d=JSON.parse(localStorage.getItem(LB.localKey)||'{}');
-    return {easy:Array.isArray(d.easy)?d.easy:[],normal:Array.isArray(d.normal)?d.normal:[],hard:Array.isArray(d.hard)?d.hard:[]};
-  }catch(e){ return {easy:[],normal:[],hard:[]}; }
-}
-function lbLocalInsert(rec){
-  const data=lbLocalLoad();
-  const diff=rec.diff||'normal';
-  const row={
-    name:rec.name,score:rec.score|0,wave:rec.wave|0,kills:rec.kills|0,
-    acc:rec.acc|0,combo:rec.combo|0,time:rec.time|0,won:rec.won?1:0,
-    ts:(Date.now()/1000)|0,
-  };
-  const arr=(data[diff]||[]).concat(row);
-  arr.sort((a,b)=>b.score-a.score||a.ts-b.ts);
-  data[diff]=arr.slice(0,20);
-  try{ localStorage.setItem(LB.localKey,JSON.stringify(data)); }catch(e){}
-  const rank=data[diff].findIndex(r=>r.ts===row.ts&&r.name===row.name&&r.score===row.score)+1;
-  return {ok:true,rank,rows:data[diff].slice(0,20),local:true};
-}
-async function lbSubmit(rec){
-  if(!LB.enabled) return lbLocalInsert(rec);
-  try{
-    const res=await fetch(`${LB.url}?action=submit`,{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(rec),
-    });
-    let j=null;
-    try{ j=await res.json(); }catch(_){}
-    if(res.status===429||(j&&j.err==='rate')) return {ok:false,err:'rate',status:429};
-    if(j&&j.err==='sig') return {ok:false,err:'sig',status:res.status||403};
-    if(res.ok&&j&&j.ok) return j;
-  }catch(e){}
-  return lbLocalInsert(rec);
-}
-async function lbFetchTop(diff,limit=20){
-  const localRows=()=> (lbLocalLoad()[diff]||[]).slice(0,limit);
-  if(!LB.enabled) return {ok:true,rows:localRows(),local:true};
-  try{
-    const res=await fetch(`${LB.url}?action=top&diff=${encodeURIComponent(diff)}&limit=${limit}`);
-    let j=null;
-    try{ j=await res.json(); }catch(_){}
-    if(res.ok&&j&&j.ok) return {ok:true,rows:j.rows||[]};
-  }catch(e){}
-  return {ok:true,rows:localRows(),local:true};
-}
-
 
 // ── MUD PARTICLES ─────────────────────────────────────────────
 const mudGeo=new THREE.SphereGeometry(.06,4,4);
@@ -355,7 +275,7 @@ export function spawnMudParticle(x,y,z,color=0x6B3A1A,life=0.5){
 }
 
 // ── LIGHTWEIGHT VFX ───────────────────────────────────────────
-let xhairPulseT=0, flFlickerPhase=0;
+let flFlickerPhase=0;
 const snowPuffs=[], floorDrips=[];
 const snowPuffPool=[], floorDripPool=[];
 const MAX_SNOW_PUFFS=4, MAX_FLOOR_DRIPS=8;
@@ -363,31 +283,6 @@ const snowPuffGeo=new THREE.SphereGeometry(.1,4,4);
 const snowPuffMat=new THREE.MeshBasicMaterial({color:0xe8f4ff,transparent:true,opacity:.5,depthWrite:false,fog:false});
 const floorDripGeo=new THREE.CircleGeometry(1,6);
 const floorDripMat=new THREE.MeshBasicMaterial({color:0x4a2a10,transparent:true,opacity:.45,depthWrite:false,side:THREE.DoubleSide});
-function pulseXhair(){
-  xhairPulseT=.14;
-  xhairEl.classList.add('hit-pulse');
-}
-
-// Killstreak-объявления
-const KILLSTREAK_MSG={4:'💩 ДВОЙНОЕ!',6:'💩 ТРОЙНОЕ!',9:'☠ БОЙНЯ!',13:'☠ БЕСПРЕДЕЛ!',18:'🔥 ЛЕГЕНДА!'};
-let ksEl=null;
-export function announceKillstreak(count){
-  const msg=KILLSTREAK_MSG[count];
-  if(!msg) return;
-  if(!ksEl) ksEl=document.getElementById('killstreak');
-  if(!ksEl) return;
-  ksEl.textContent=msg;
-  ksEl.classList.remove('ks-pop');
-  void ksEl.offsetWidth;
-  ksEl.classList.add('ks-pop');
-}
-
-function pulseBossBar(){
-  const el=document.getElementById('boss-bg');
-  el.classList.remove('boss-hit');
-  void el.offsetWidth;
-  el.classList.add('boss-hit');
-}
 
 function spawnSnowPuff(x,z){
   while(snowPuffs.length>=MAX_SNOW_PUFFS){
@@ -490,10 +385,7 @@ function updateScreenFx(dt,pmx,pmz){
   const iceOp=(pmz>=8&&pmz<14)?'.75':'0';
   if(iceOp!==_lastIceOp){ _iceTintEl.style.opacity=iceOp; _lastIceOp=iceOp; }
 
-  if(xhairPulseT>0){
-    xhairPulseT-=dt;
-    if(xhairPulseT<=0) xhairEl.classList.remove('hit-pulse');
-  }
+  tickXhairPulse(dt);
 
   flFlickerPhase+=dt;
   const flick=.93+.07*Math.sin(flFlickerPhase*11)+.03*Math.sin(flFlickerPhase*23.7);
@@ -501,8 +393,7 @@ function updateScreenFx(dt,pmx,pmz){
 }
 
 function clearLightVfx(){
-  xhairPulseT=0;
-  xhairEl.classList.remove('hit-pulse');
+  clearXhairPulse();
   _vigEl.classList.remove('low-hp');
   _warmEdgeEl.style.opacity='0';
   _iceTintEl.style.opacity='0';
@@ -520,7 +411,7 @@ const PICKUP_DEFS=[
   {x:5.5,z:19.5,type:'ammo'},{x:26.5,z:19.5,type:'armor'},
   {x:16.5,z:25.5,type:'health'},
 ];
-let pickups=[];
+export let pickups=[];
 
 const PICKUP_GLOW={health:0xff4444,armor:0x4488ff,ammo:0xcc8833};
 
@@ -716,7 +607,7 @@ function tryOpenDoor(){
   }
   if(near!==null&&doorOpen[near]<.92){
     doorOpen[near]=1;
-    mmStaticDirty=true;
+    markMinimapDirty();
     sfxDoorOpen(.8);
     const mx=near%MW, mz=(near/MW)|0;
     const mesh=doorMeshes[near];
@@ -738,7 +629,7 @@ function updateDoors(dt){
       }
       const prev=t;
       doorOpen[idx]=Math.min(1,t+(1-t)*dt*4.5);
-      if(prev<=.5&&doorOpen[idx]>.5) mmStaticDirty=true;
+      if(prev<=.5&&doorOpen[idx]>.5) markMinimapDirty();
     }
     if(mesh) mesh.position.y=.5+doorOpen[idx]*2.2;
   }
@@ -790,7 +681,7 @@ function tryRevealSecretFromHit(hit){
     showMsg('🕵 СЕКРЕТ! +50 — ВТОРОЙ ГРЯЗЕМЁТ ВНУТРИ!');
     revealSecretWeapon();
   } else showMsg('🕵 СЕКРЕТНАЯ СТЕНА! +50');
-  mmStaticDirty=true;
+  markMinimapDirty();
   sfxHit(); flashHit('#ffdd4466');
 }
 
@@ -809,7 +700,7 @@ function resetElfHouse(){
   }
   setElfHouseDecoVisible(true);
   elfHouseWinMat.emissiveIntensity=1.65;
-  mmStaticDirty=true;
+  markMinimapDirty();
 }
 
 function breakElfHouse(){
@@ -821,7 +712,7 @@ function breakElfHouse(){
     elfHouseRev[idx]=1;
   }
   setElfHouseDecoVisible(false);
-  mmStaticDirty=true;
+  markMinimapDirty();
   spawnDoorParticles(ELF_HOUSE_MX,ELF_HOUSE_MZ);
   spawnDoorParticles(ELF_HOUSE_MX-1,ELF_HOUSE_MZ);
   spawnDoorParticles(ELF_HOUSE_MX+1,ELF_HOUSE_MZ);
@@ -1041,8 +932,7 @@ function doReload(){
 }
 
 // Альт-огонь: грязевая бомба — тратит 3 заряда, мощный AoE-залп по врагам в конусе
-const MUD_BOMB_COST=3;
-let mudBombCD=0;
+export let mudBombCD=0;
 function doMudBomb(){
   if(state.phase!=='play'||ammoState.reloading||mudBombCD>0) return;
   if(ammoState.ammo<MUD_BOMB_COST){ showMsg('💩 НУЖНО 3 ЗАРЯДА!'); return; }
@@ -1428,24 +1318,6 @@ weaponSprite2.visible=false;
 camera.add(weaponSprite2);
 initSecretWeapon();
 
-// Настройки (сохраняются)
-let mouseSens=1.0;
-try{
-  const s=JSON.parse(localStorage.getItem('dcx3d_settings')||'{}');
-  if(typeof s.sens==='number') mouseSens=Math.max(.3,Math.min(2.5,s.sens));
-  if(typeof s.sfx==='number') audioVolume.sfx=Math.max(0,Math.min(1,s.sfx));
-  if(typeof s.music==='number') audioVolume.music=Math.max(0,Math.min(1,s.music));
-}catch(e){}
-function saveSettings(){
-  try{ localStorage.setItem('dcx3d_settings',JSON.stringify({sens:mouseSens,sfx:audioVolume.sfx,music:audioVolume.music})); }catch(e){}
-}
-
-const bombBtn=document.getElementById('bomb-btn');
-export function syncBombBtn(){
-  if(!bombBtn) return;
-  const ok=state.phase==='play'&&!ammoState.reloading&&mudBombCD<=0&&ammoState.ammo>=MUD_BOMB_COST;
-  bombBtn.style.opacity=ok?'1':'.4';
-}
 bombBtn.addEventListener('touchstart',e=>{e.preventDefault();doMudBomb();},{passive:false});
 document.getElementById('reload-btn').addEventListener('touchstart',e=>{e.preventDefault();doReload();},{passive:false});
 document.getElementById('door-btn').addEventListener('touchstart',e=>{
@@ -1454,136 +1326,6 @@ document.getElementById('door-btn').addEventListener('touchstart',e=>{
 },{passive:false});
 document.getElementById('mute-btn').addEventListener('click',e=>{e.stopPropagation();toggleUserMute();});
 document.getElementById('mute-btn').addEventListener('touchstart',e=>{e.preventDefault();e.stopPropagation();toggleUserMute();},{passive:false});
-
-// ── PRINCESS ──────────────────────────────────────────────────
-const PRINCESS_LINES={
-  enemyKilled:['Ура!','Так им!','Молодец!','💪'],
-  playerHurt:['Держись!','Осторожно!','Ай!'],
-  mudHit:['ТЫ ЧТО?!','ГРЯЗНУЛЯ!','😱 НЕТ!'],
-  playerNear:['Не подходи!','Отойди!','Эй!'],
-};
-const princessSpeechEl=document.getElementById('princess-speech');
-let princessSpeechT=0,princessNearT=0;
-export function princessSay(key){
-  if(!princess||!princessSpeechEl) return;
-  const lines=PRINCESS_LINES[key];
-  if(!lines) return;
-  princessSpeechEl.textContent=lines[Math.floor(Math.random()*lines.length)];
-  princessSpeechEl.style.display='block';
-  princessSpeechEl.style.opacity='1';
-  princessSpeechT=2.2;
-}
-
-export function spawnPrincess(){
-  _moveFwd.set(0,0,-1).applyEuler(camera.rotation);
-  _moveFwd.y=0;
-  if(_moveFwd.lengthSq()>1e-6) _moveFwd.normalize();
-  else _moveFwd.set(0,0,-1);
-  let px=player.x+_moveFwd.x*9;
-  let pz=player.z+_moveFwd.z*9;
-  if(!isWalkable(px,pz,.4)){
-    const spot=findFloorSpot(px,pz,.4);
-    px=spot.x; pz=spot.z;
-    if(Math.hypot(px-player.x,pz-player.z)<8){
-      for(const z of SPAWN_ZONES){
-        if(Math.hypot(z.x-player.x,z.z-player.z)>8&&isWalkable(z.x,z.z,.4)){px=z.x;pz=z.z;break;}
-      }
-    }
-  }
-  const sprite=makeSpriteMesh('princess');
-  sprite.scale.set(PRINCESS_SCALE[0],PRINCESS_SCALE[1],1);
-  sprite.position.set(px,.7,pz);
-  scene.add(sprite);
-  const pLight=new THREE.PointLight(0xff69b4,2.2,10);
-  pLight.position.set(px,1.5,pz);
-  scene.add(pLight);
-  const ring=new THREE.Mesh(
-    new THREE.RingGeometry(0.5,0.62,28),
-    new THREE.MeshBasicMaterial({color:0xff69b4,transparent:true,opacity:0.4,side:THREE.DoubleSide})
-  );
-  ring.rotation.x=-Math.PI/2;
-  ring.position.set(px,0.03,pz);
-  scene.add(ring);
-  princess={x:px,z:pz,sprite,light:pLight,ring,mudded:0,scared:0,fleeAngle:0,wanderAngle:Math.random()*Math.PI*2,wanderTimer:2,bobPhase:0};
-  princessNearT=0;
-  document.getElementById('wave-txt').textContent='👸 ПРИНЦЕССА';
-  showMsg('👸 ПРИНЦЕССА! ДОГОНИ И ОБЛЕЙ ГРЯЗЬЮ! 💩');
-}
-
-function updatePrincessHUD(){
-  const el=document.getElementById('princess-hint');
-  if(!el||!princess||state.phase!=='play'){if(el)el.style.display='none';return;}
-  const dist=Math.hypot(princess.x-player.x,princess.z-player.z);
-  if(princess.mudded>0){
-    el.textContent=dist<2.5?'👸 СПАСИ!':'👸 ОБЛИТА! Подойди ближе ('+dist.toFixed(0)+'м)';
-  }else{
-    el.textContent='👸 Принцесса '+dist.toFixed(0)+'м — облей грязью!';
-  }
-  el.style.display='block';
-}
-
-function updatePrincessMarker(){
-  const el=document.getElementById('princess-marker');
-  if(!el||!princess||state.phase!=='play'){if(el)el.style.display='none';return;}
-  _princessNdc.set(princess.x,0.85,princess.z);
-  _princessNdc.project(camera);
-  const onScreen=_princessNdc.z<1&&Math.abs(_princessNdc.x)<0.92&&Math.abs(_princessNdc.y)<0.88;
-  if(onScreen&&losClear(player.x,player.z,princess.x,princess.z)){el.style.display='none';return;}
-  const dx=princess.x-player.x, dz=princess.z-player.z;
-  _moveFwd.set(0,0,-1).applyEuler(camera.rotation);
-  _moveFwd.y=0; _moveFwd.normalize();
-  _toPrincess.set(dx,0,dz).normalize();
-  const rel=Math.atan2(_moveFwd.x*_toPrincess.z-_moveFwd.z*_toPrincess.x, _moveFwd.dot(_toPrincess));
-  const W=window.innerWidth, H=window.innerHeight, m=48;
-  el.style.display='block';
-  el.style.left=(W/2+Math.sin(rel)*Math.min(W*.4-m,H*.35-m))+'px';
-  el.style.top=(H/2-Math.cos(rel)*Math.min(W*.4-m,H*.35-m))+'px';
-  el.style.color=princess.mudded>0?'#8B5E3C':'#ff69b4';
-}
-
-function finishRun(won){
-  const t=runElapsed();
-  const acc=runStats.shots>0?Math.round(runStats.hits/runStats.shots*100):0;
-  const rec={score:state.score,wave:state.wave,time:t,kills:runStats.kills,acc,maxCombo:runStats.maxCombo,won,diff:difficulty.key};
-  const isRecord=saveHighscore(difficulty.key,rec);
-  const st=document.getElementById('ol-stats');
-  st.style.display='block';
-  st.innerHTML=
-    `☠ Убийств: <b>${runStats.kills}</b> &nbsp;·&nbsp; 🎯 Точность: <b>${acc}%</b><br>`+
-    `💩 Макс. комбо: <b>×${runStats.maxCombo}</b> &nbsp;·&nbsp; ⏱ Время: <b>${fmtTime(t)}</b><br>`+
-    `🩸 Урона получено: <b>${Math.round(runStats.damageTaken)}</b>`+
-    (isRecord?`<br><span style="color:#2ec95a">🏆 НОВЫЙ РЕКОРД!</span>`:'');
-  updateBestLabel();
-  // Отправка в онлайн-таблицу рекордов (не блокирует UI)
-  submitToLeaderboard({score:state.score,wave:Math.min(99,state.wave),kills:runStats.kills,acc,maxCombo:runStats.maxCombo,time:t,won},st,st.innerHTML);
-}
-
-async function submitToLeaderboard(r,statEl,baseHtml){
-  if(!LB.enabled||r.score<=0) return;
-  const submitId=++lbSubmitToken;
-  const name=lbGetName()||'АНОН';
-  const payload={
-    diff:difficulty.key,name,
-    score:Math.round(r.score),wave:Math.round(r.wave),kills:Math.round(r.kills),
-    acc:Math.round(r.acc),combo:Math.round(r.maxCombo),time:Math.round(r.time),
-    won:r.won?1:0,
-  };
-  const resp=await lbSubmit(payload);
-  if(submitId!==lbSubmitToken) return; // устаревший ответ (новый финиш/рестарт)
-  if(resp&&resp.ok){
-    const rankTxt=resp.local
-      ?(resp.rank>0?`💾 Локально: <b style="color:#ffdd66">#${resp.rank}</b>`:'💾 Сохранено на этом компьютере')
-      :(resp.rank>0?`🌍 Место в мире: <b style="color:#ffdd66">#${resp.rank}</b>`:'🌍 Результат отправлен');
-    statEl.innerHTML=baseHtml+`<br><span style="color:#7fd0ff">${rankTxt}</span>`;
-  } else {
-    const err=resp&&resp.err;
-    const msg=err==='rate'?'⏳ Слишком часто — подожди пару секунд'
-      :err==='sig'?'⚠ Ошибка подписи (секрет на сервере?)'
-      :(resp&&resp.status===403)?'⚠ Сервер отклонил запрос (403)'
-      :'⚠ Не удалось отправить онлайн';
-    statEl.innerHTML=baseHtml+`<br><span style="color:#ffaa66">${msg}</span>`;
-  }
-}
 
 function winGame(){
   bumpGameRun();
@@ -1604,100 +1346,6 @@ function winGame(){
   sc.textContent=`СЧЁТ: ${state.score}  |  ВОЛНА: ${state.wave}`;
   document.getElementById('ol-btn').textContent='▶ ИГРАТЬ СНОВА';
   finishRun(true);
-}
-
-// ── HUD HELPERS ───────────────────────────────────────────────
-export function updateHPUI(){
-  document.getElementById('hp-fill').style.width=(player.hp/player.maxHp*100)+'%';
-  document.getElementById('armor-fill').style.width=(player.armor/player.maxArmor*100)+'%';
-  document.getElementById('hp-num').textContent=Math.max(0,Math.ceil(player.hp));
-  document.getElementById('armor-num').textContent=Math.max(0,Math.ceil(player.armor));
-  drawPortrait();
-}
-export function updateAmmoUI(){ammoNumEl.textContent=ammoState.ammo;syncBombBtn();}
-let msgT=null;
-export function showMsg(txt){const b=document.getElementById('msg');b.textContent=txt;b.style.opacity='1';if(msgT)clearTimeout(msgT);msgT=setTimeout(()=>b.style.opacity='0',2300);}
-export function flashHit(color){const el=document.getElementById('hit');el.style.background=color;setTimeout(()=>el.style.background='transparent',90);}
-
-// Portrait
-const pCanvas=document.getElementById('portrait'), pCtx=pCanvas.getContext('2d');
-function drawPortrait(){
-  pCtx.fillStyle='#0a1420'; pCtx.fillRect(0,0,56,56);
-  const hr=player.hp/player.maxHp;
-  pCtx.fillStyle=hr>.5?'#d4956a':hr>.25?'#c07040':'#a04030';
-  pCtx.beginPath(); pCtx.ellipse(28,24,15,18,0,0,Math.PI*2); pCtx.fill();
-  pCtx.fillStyle='#c8a030'; pCtx.fillRect(13,11,30,9);
-  pCtx.fillStyle='#111'; pCtx.fillRect(15,21,11,6); pCtx.fillRect(30,21,11,6);
-  pCtx.strokeStyle='#444'; pCtx.lineWidth=1.5;
-  if(hr>.5){pCtx.beginPath();pCtx.arc(28,34,5,.2,Math.PI-.2);pCtx.stroke();}
-  else if(hr>.25){pCtx.beginPath();pCtx.moveTo(22,33);pCtx.lineTo(34,33);pCtx.stroke();}
-  else{pCtx.beginPath();pCtx.arc(28,36,5,Math.PI+.2,-.2);pCtx.stroke();pCtx.fillStyle='#cc0000';pCtx.fillRect(26,15,3,9);}
-  pCtx.fillStyle='#334'; pCtx.fillRect(5,42,46,18);
-  pCtx.fillStyle='#880000'; pCtx.beginPath(); pCtx.ellipse(28,13,17,7,0,0,Math.PI*2); pCtx.fill();
-}
-
-// Minimap
-const mmCanvas=document.getElementById('mm'), mmCtx=mmCanvas.getContext('2d');
-const MM_CS=2;
-const mmStaticCanvas=document.createElement('canvas');
-mmStaticCanvas.width=64; mmStaticCanvas.height=64;
-const mmStaticCtx=mmStaticCanvas.getContext('2d');
-let mmStaticDirty=true;
-function buildMinimapStatic(){
-  mmStaticCtx.fillStyle='#050d14';
-  mmStaticCtx.fillRect(0,0,MW*MM_CS,MH*MM_CS);
-  for(let mz=0;mz<MH;mz++) for(let mx=0;mx<MW;mx++){
-    const c=mapAt(mx,mz);
-    const idx=tileIdx(mx,mz);
-    if(c===5&&secretsRev[idx]) continue;
-    if(c===3&&elfHouseRev[idx]) continue;
-    if(c===6&&doorOpen[idx]>.5){mmStaticCtx.fillStyle='#0d1a28';mmStaticCtx.fillRect(mx*MM_CS,mz*MM_CS,MM_CS-1,MM_CS-1);continue;}
-    mmStaticCtx.fillStyle=c===1?'#3a5a8a':c===2?'#1a5520':c===3?'#5a3a10':c===4?'#1a4a6a':c===5?'#3a1a5a':c===6?'#5a3820':'#0d1a28';
-    mmStaticCtx.fillRect(mx*MM_CS,mz*MM_CS,MM_CS-1,MM_CS-1);
-  }
-  mmStaticDirty=false;
-}
-function drawMinimap(){
-  if(mmStaticDirty) buildMinimapStatic();
-  mmCtx.drawImage(mmStaticCanvas,0,0);
-  mmCtx.font='7px sans-serif'; mmCtx.textAlign='center'; mmCtx.textBaseline='middle';
-  for(const p of pickups){
-    if(p.taken) continue;
-    const px=p.x/CS*MM_CS+MM_CS/2, pz=p.z/CS*MM_CS+MM_CS/2;
-    mmCtx.fillStyle='#0008';
-    mmCtx.beginPath(); mmCtx.arc(px,pz,3.5,0,Math.PI*2); mmCtx.fill();
-    mmCtx.fillStyle=p.type==='health'?'#ff6666':p.type==='armor'?'#66aaff':'#ddaa44';
-    mmCtx.fillText(p.type==='health'?'♥':p.type==='armor'?'◆':'●',px,pz+1);
-  }
-  mmCtx.font='6px sans-serif';
-  mmCtx.fillStyle='#c8a040';
-  for(let i=0;i<doorList.length;i++){
-    const dr=doorList[i];
-    if(doorOpen[dr.idx]>.5) continue;
-    mmCtx.fillText('▐',dr.mx*MM_CS+MM_CS/2,dr.mz*MM_CS+MM_CS/2+1);
-  }
-  mmCtx.fillStyle='#ff4444';
-  for(const e of enemies){
-    if(e.dead) continue;
-    const mx=e.x/CS,mz=e.z/CS;mmCtx.beginPath();mmCtx.arc(mx*MM_CS,mz*MM_CS,1.5,0,Math.PI*2);mmCtx.fill();
-  }
-  if(princess){mmCtx.fillStyle='#ff69b4';const mx=princess.x/CS,mz=princess.z/CS;mmCtx.beginPath();mmCtx.arc(mx*MM_CS,mz*MM_CS,3,0,Math.PI*2);mmCtx.fill();}
-  if(!elfHouseBroken){
-    mmCtx.fillStyle='#ffaa44';
-    mmCtx.font='9px sans-serif';
-    mmCtx.textAlign='center';
-    mmCtx.fillText('★',ELF_HOUSE_MX*MM_CS+MM_CS/2,ELF_HOUSE_MZ*MM_CS+MM_CS/2+1);
-  }
-  const pmx=player.x/CS, pmz=player.z/CS;
-  mmCtx.fillStyle='#44ff44'; mmCtx.beginPath(); mmCtx.arc(pmx*MM_CS,pmz*MM_CS,2.5,0,Math.PI*2); mmCtx.fill();
-  mmCtx.strokeStyle='#44ff44'; mmCtx.lineWidth=1;
-  mmCtx.beginPath(); mmCtx.moveTo(pmx*MM_CS,pmz*MM_CS);
-  _moveFwd.set(0,0,-1).applyEuler(camera.rotation);
-  _moveFwd.y=0;
-  if(_moveFwd.lengthSq()>1e-6) _moveFwd.normalize();
-  else _moveFwd.set(0,0,-1);
-  mmCtx.lineTo((pmx+_moveFwd.x*2.5)*MM_CS,(pmz+_moveFwd.z*2.5)*MM_CS);
-  mmCtx.stroke();
 }
 
 // ── UPDATE ────────────────────────────────────────────────────
@@ -1857,7 +1505,7 @@ function update(dt){
     weaponSprite.scale.set(0.42,0.27,1);
     weaponSprite2.visible=false;
   }
-  if(dualMud!==_lastAmmoLblDual){ _ammoLblEl.textContent=dualMud?'ГРЯЗЬ ×2':'ГРЯЗЬ'; _lastAmmoLblDual=dualMud; }
+  if(dualMud!==_lastAmmoLblDual){ setAmmoLabel(dualMud?'ГРЯЗЬ ×2':'ГРЯЗЬ'); _lastAmmoLblDual=dualMud; }
   const wpnGeom=getWeaponGeom();
   drawFxOverlay(wpnGeom);
 
@@ -2008,13 +1656,7 @@ function update(dt){
       if(!mapBlockedR(wx,princess.z,pR)) princess.x=wx;
       if(!mapBlockedR(princess.x,wz,pR)) princess.z=wz;
     }
-    if(pdist<5){
-      princessNearT-=dt;
-      if(princessNearT<=0){
-        princessNearT=3+Math.random()*2;
-        princessSay('playerNear');
-      }
-    }
+    tickPrincessNear(pdist,dt);
     if(princess.hitFlash>0) princess.hitFlash=Math.max(0,princess.hitFlash-dt);
     syncPrincessMud(princess);
     princess.sprite.position.set(princess.x,.7+Math.sin(princess.bobPhase)*.05,princess.z);
@@ -2028,19 +1670,7 @@ function update(dt){
 
   updatePrincessHUD();
   updatePrincessMarker();
-  if(princessSpeechT>0){
-    princessSpeechT-=dt;
-    if(princessSpeechEl&&princess){
-      _princessNdc.set(princess.x,1.4,princess.z).project(camera);
-      const sx=((_princessNdc.x+1)/2)*window.innerWidth;
-      const sy=((1-_princessNdc.y)/2)*window.innerHeight-60;
-      princessSpeechEl.style.left=sx+'px';
-      princessSpeechEl.style.top=sy+'px';
-      princessSpeechEl.style.transform='translate(-50%,-100%)';
-      if(princessSpeechT<0.5) princessSpeechEl.style.opacity=String(princessSpeechT/0.5);
-      if(princessSpeechT<=0) princessSpeechEl.style.display='none';
-    }
-  }
+  updatePrincessSpeech(dt);
   updateSnow(dt);
   updateXhairHighlight(dt);
   drawDmgNumbers(fxCtx,fxCanvas.width,fxCanvas.height);
@@ -2049,7 +1679,7 @@ function update(dt){
 
 // ── GAME STATE ────────────────────────────────────────────────
 let starting=false;
-async function startGame(){
+export async function startGame(){
   if(starting) return;
   starting=true;
   try{
@@ -2057,7 +1687,7 @@ async function startGame(){
   }catch(err){ console.error(err); starting=false; return; }
   try{
   bumpGameRun();
-  lbSubmitToken++;
+  bumpLbSubmitToken();
   unlockAudio();
   setAudioMuted(false);
   clearAllInputState();
@@ -2078,11 +1708,7 @@ async function startGame(){
   }
   initPickups();
   resetSecretWeapon();
-  if(princess){
-    scene.remove(princess.sprite);scene.remove(princess.light);
-    if(princess.ring) scene.remove(princess.ring);
-    princess=null;
-  }
+  resetPrincess();
   document.getElementById('princess-hint').style.display='none';
   document.getElementById('princess-marker').style.display='none';
   state.score=0;state.wave=1;state.waveSpawning=false;state.waveActive=false;state.bossSpawned=false;state.bossAlive=false;state.bossPending=false;
@@ -2092,11 +1718,10 @@ async function startGame(){
   player.speed=BASE_PLAYER_SPEED;
   state.hpRegenTimer=10;
   state.killWatchdog=0; resetHurtSfxCD();
-  princessSpeechT=0; princessNearT=0;
-  if(princessSpeechEl) princessSpeechEl.style.display='none';
+  resetPrincessSpeech();
   document.getElementById('combo-hud').style.display='none';
   document.getElementById('perk-overlay').style.display='none';
-  mmStaticDirty=true;
+  markMinimapDirty();
   snowMesh.visible=true;
   ammoState.ammo=ammoState.MAX_AMMO;ammoState.reloading=false;shootCooldown=0;input.isShooting=false;input.mouseFwd=false;input.mouseLook=false;weaponKick=0;
   mudStream=[];muzzleSteam.length=0;iceSteam.forEach(m=>releaseIceSteam(m));iceSteam.length=0;
@@ -2154,209 +1779,6 @@ export function endGame(){
   finishRun(false);
 }
 
-// ── Difficulty selector + highscore на оверлее ────────────────
-function updateBestLabel(){
-  const el=document.getElementById('ol-best');
-  if(!el) return;
-  const all=loadHighscores();
-  const rec=all[difficulty.key];
-  if(rec&&rec.score>0){
-    el.innerHTML=`🏆 Рекорд (${difficulty.label}): <b style="color:#ffdd66">${rec.score}</b> · волна ${rec.wave} · ${fmtTime(rec.time||0)}`;
-  } else {
-    el.innerHTML=`Рекордов на «${difficulty.label}» пока нет — стань первым!`;
-  }
-}
-function selectDifficulty(key){
-  setDifficulty(key);
-  try{ localStorage.setItem('dcx3d_diff',key); }catch(e){}
-  document.querySelectorAll('.diff-btn').forEach(b=>b.classList.toggle('sel',b.dataset.diff===key));
-  updateBestLabel();
-  if(window.__lbSyncTab) window.__lbSyncTab(difficulty.key);
-}
-document.querySelectorAll('.diff-btn').forEach(b=>{
-  b.addEventListener('click',()=>selectDifficulty(b.dataset.diff));
-});
-(function initDifficulty(){
-  let saved='normal';
-  try{ saved=localStorage.getItem('dcx3d_diff')||'normal'; }catch(e){}
-  if(!DIFFICULTY[saved]) saved='normal';
-  selectDifficulty(saved);
-})();
-
-// ── LEADERBOARD UI (меню) ─────────────────────────────────────
-(function initLeaderboardUI(){
-  const nameInput=document.getElementById('ol-name');
-  const toggle=document.getElementById('lb-toggle');
-  const panel=document.getElementById('lb-panel');
-  const list=document.getElementById('lb-list');
-  const status=document.getElementById('lb-status');
-  const tabs=[...document.querySelectorAll('.lb-tab')];
-  if(!nameInput||!toggle||!panel) return;
-  let lbDiff=difficulty.key, loadToken=0;
-
-  nameInput.value=lbGetName();
-  nameInput.addEventListener('input',()=>lbSetName(nameInput.value));
-
-  function esc(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-  function setTab(d){
-    lbDiff=d;
-    tabs.forEach(t=>t.classList.toggle('sel',t.dataset.diff===d));
-    loadBoard(d);
-  }
-  async function loadBoard(d){
-    const my=++loadToken;
-    list.innerHTML='';
-    status.textContent='Загрузка…';
-    const resp=await lbFetchTop(d,20);
-    if(my!==loadToken) return; // пришёл ответ на устаревший запрос
-    if(!resp||!resp.ok){
-      const err=resp&&resp.err;
-      status.textContent=err==='rate'?'⏳ Подожди и обнови'
-        :(resp&&resp.status===403)?'⚠ Сервер отклонил (403 / .htaccess?)'
-        :'⚠ Онлайн-таблица недоступна (нужен PHP-хостинг)';
-      return;
-    }
-    const rows=resp.rows||[];
-    if(resp.local) status.textContent=rows.length?'Офлайн-таблица (этот компьютер)':'Офлайн: пока пусто — стань первым!';
-    else if(!rows.length){ status.textContent='Пока пусто — стань первым!'; return; }
-    else status.textContent='';
-    if(!rows.length) return;
-    list.innerHTML=rows.map((r,i)=>{
-      const cls=i===0?'lb-top1':i===1?'lb-top2':i===2?'lb-top3':'';
-      const crown=r.won?' 👑':'';
-      return `<div class="lb-row ${cls}"><span class="lb-rank">${i+1}</span>`+
-        `<span class="lb-nm">${esc(r.name)}${crown}</span>`+
-        `<span class="lb-sc">${r.score}<span class="lb-meta"> · в${r.wave} · ${fmtTime(r.time||0)}</span></span></div>`;
-    }).join('');
-  }
-  toggle.addEventListener('click',()=>{
-    const open=panel.style.display==='flex';
-    panel.style.display=open?'none':'flex';
-    toggle.textContent=open?'🌍 ТАБЛИЦА РЕКОРДОВ':'🌍 СКРЫТЬ ТАБЛИЦУ';
-    if(!open) setTab(difficulty.key);
-  });
-  tabs.forEach(t=>t.addEventListener('click',()=>setTab(t.dataset.diff)));
-  // Если панель открыта — синхронизируем вкладку с выбором сложности
-  window.__lbSyncTab=(d)=>{ if(panel.style.display==='flex') setTab(d); };
-})();
-
-document.getElementById('ol-btn').addEventListener('click',()=>{
-  enterFullscreen();
-  startGame().catch(e=>console.error(e));
-});
-
-function inFullscreen(){
-  return !!(document.fullscreenElement||document.webkitFullscreenElement);
-}
-function enterFullscreen(){
-  if(!isTouchUI) return;
-  if(document.documentElement.classList.contains('standalone')) return;
-  if(inFullscreen()) return;
-  const el=document.documentElement;
-  _fsGuard=performance.now();
-  try{
-    if(el.requestFullscreen){
-      const p=el.requestFullscreen({navigationUI:'hide'});
-      if(p&&p.catch) p.catch(()=>{});
-    } else if(el.webkitRequestFullscreen) el.webkitRequestFullscreen();
-  }catch(e){}
-}
-function toggleFullscreen(){
-  try{
-    if(inFullscreen()){
-      if(document.exitFullscreen) document.exitFullscreen();
-      else if(document.webkitExitFullscreen) document.webkitExitFullscreen();
-    } else enterFullscreen();
-  }catch(e){}
-}
-function syncFsBtn(){
-  const b=document.getElementById('fs-btn');
-  if(!b) return;
-  b.title=inFullscreen()?'Выйти из полного экрана':'Полный экран';
-}
-document.getElementById('fs-btn').addEventListener('click',e=>{e.stopPropagation();toggleFullscreen();});
-document.getElementById('fs-btn').addEventListener('touchstart',e=>{e.preventDefault();e.stopPropagation();toggleFullscreen();},{passive:false});
-document.addEventListener('fullscreenchange',()=>{syncFsBtn();onResize();});
-document.addEventListener('webkitfullscreenchange',()=>{syncFsBtn();onResize();});
-
-// ── PAUSE MENU + SETTINGS ─────────────────────────────────────
-function syncSettingsUI(){
-  const sens=document.getElementById('set-sens'),sfx=document.getElementById('set-sfx'),mus=document.getElementById('set-music');
-  if(sens){sens.value=mouseSens;document.getElementById('set-sens-val').textContent=mouseSens.toFixed(1);}
-  if(sfx){sfx.value=audioVolume.sfx;document.getElementById('set-sfx-val').textContent=Math.round(audioVolume.sfx*100)+'%';}
-  if(mus){mus.value=audioVolume.music;document.getElementById('set-music-val').textContent=Math.round(audioVolume.music*100)+'%';}
-  const bl=document.getElementById('set-bloom');
-  if(bl){bl.value=postfx.bloomEnabled?1:0;document.getElementById('set-bloom-val').textContent=postfx.bloomEnabled?'ВКЛ':'ВЫКЛ';}
-  const cr=document.getElementById('set-crt');
-  if(cr){cr.value=postfx.crtEnabled?1:0;document.getElementById('set-crt-val').textContent=postfx.crtEnabled?'ВКЛ':'ВЫКЛ';}
-}
-function pauseGame(){
-  if(state.phase!=='play') return;
-  beginRunPauseClock();
-  resetCombo();
-  state.phase='paused';
-  renderer.setAnimationLoop(null);
-  setAudioMuted(true);
-  releasePointerLock();
-  syncSettingsUI();
-  document.getElementById('pause-overlay').style.display='flex';
-}
-function resumeGame(){
-  if(state.phase!=='paused') return;
-  document.getElementById('pause-overlay').style.display='none';
-  endRunPauseClock();
-  setAudioMuted(false);
-  state.phase='play';
-  last=performance.now();
-  syncBombBtn();
-  // Если пауза прервала intro босса — доспавним сейчас
-  if(state.bossPending&&!state.bossAlive) finishBossSpawn();
-  renderer.setAnimationLoop(loop);
-  if(!isMobileDevice&&!input.mouseLocked){
-    const c=document.getElementById('c');
-    if(c&&c.requestPointerLock) c.requestPointerLock();
-  }
-}
-function quitToMenu(){
-  bumpGameRun();
-  endRunPauseClock();
-  state.bossPending=false;
-  stopMusic();
-  document.getElementById('pause-overlay').style.display='none';
-  state.phase='menu';
-  renderer.setAnimationLoop(null);
-  const ol=document.getElementById('overlay'); ol.style.display='flex';
-  document.body.classList.remove('playing');
-  document.getElementById('ol-title').innerHTML='ДЕРЬМОВОЕ<span>РОЖДЕСТВО 3D</span>';
-  document.getElementById('ol-sub').textContent='☃ СПАСИ ПРИНЦЕССУ. УСТРОЙ ПРАЗДНИК. НАСРИ ВСЕМ. ☃';
-  document.getElementById('ol-score').style.display='none';
-  document.getElementById('ol-stats').style.display='none';
-  document.getElementById('ol-btn').textContent='▶ НАЧАТЬ';
-  updateBestLabel();
-}
-document.getElementById('pause-btn').addEventListener('click',pauseGame);
-document.getElementById('pause-btn').addEventListener('touchstart',e=>{e.preventDefault();pauseGame();},{passive:false});
-document.getElementById('resume-btn').addEventListener('click',resumeGame);
-document.getElementById('quit-btn').addEventListener('click',quitToMenu);
-(function bindSettings(){
-  const sens=document.getElementById('set-sens'),sfx=document.getElementById('set-sfx'),mus=document.getElementById('set-music');
-  sens.addEventListener('input',()=>{mouseSens=parseFloat(sens.value);document.getElementById('set-sens-val').textContent=mouseSens.toFixed(1);saveSettings();});
-  sfx.addEventListener('input',()=>{audioVolume.sfx=parseFloat(sfx.value);document.getElementById('set-sfx-val').textContent=Math.round(audioVolume.sfx*100)+'%';saveSettings();});
-  mus.addEventListener('input',()=>{audioVolume.music=parseFloat(mus.value);document.getElementById('set-music-val').textContent=Math.round(audioVolume.music*100)+'%';applyMusicVolume();saveSettings();});
-  const bl=document.getElementById('set-bloom');
-  if(bl) bl.addEventListener('input',()=>{
-    postfx.bloomEnabled=parseFloat(bl.value)>=1 && !!postfx.composer;
-    document.getElementById('set-bloom-val').textContent=postfx.bloomEnabled?'ВКЛ':'ВЫКЛ';
-    try{ localStorage.setItem('xmas3d_bloom',postfx.bloomEnabled?'1':'0'); }catch(e){}
-  });
-  const cr=document.getElementById('set-crt');
-  if(cr) cr.addEventListener('input',()=>{
-    postfx.crtEnabled=parseFloat(cr.value)>=1 && !!postfx.crtPass;
-    document.getElementById('set-crt-val').textContent=postfx.crtEnabled?'ВКЛ':'ВЫКЛ';
-    try{ localStorage.setItem('xmas3d_crt',postfx.crtEnabled?'1':'0'); }catch(e){}
-  });
-})();
-
 function loop(ts){
   let dt=Math.min((ts-last)/1000,.05); last=ts;
   dt=applyHitStop(dt); // замедление времени для «сочности» киллов
@@ -2371,8 +1793,8 @@ function loop(ts){
 }
 initComposer();
 initInput({
-  getMouseSens:()=>mouseSens,
-  getFsGuard:()=>_fsGuard,
+  getMouseSens,
+  getFsGuard,
   doShoot, doReload, doMudBomb, tryOpenDoor,
   pauseGame, resumeGame, toggleUserMute,
 });
