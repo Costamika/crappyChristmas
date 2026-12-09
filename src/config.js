@@ -38,3 +38,7 @@ export const PERKS = [
   {id:'ammo_up',label:'💩 Большой бак',desc:'Магазин +4 заряда'},
   {id:'speed_boost',label:'🏃 Адреналин',desc:'Скорость движения +20%'},
 ];
+
+// Вертикаль снежного пола (plane y=-0.5)
+export const FLOOR_Y=-0.48;
+export const MUD_COLORS=['#3a1a08','#4a2208','#5C3A1A','#6B3A1A','#8B5E3C','#7a4a20'];
