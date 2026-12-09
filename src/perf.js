@@ -20,7 +20,7 @@ export function perfEndSection(){
   const e=_sec.get(name)||[0,0];
   _sec.set(name,[e[0]+dt,e[1]+1]);
 }
-window.__perfSections=()=>{ const o={}; for(const[k,v] of _sec) o[k]=(v[0]/v[1]).toFixed(2); return o; };
+window.__perfSections=()=>{ const o={}; for(const[k,v] of _sec) o[k]=(v[1]?v[0]/v[1]:0).toFixed(2); return o; };
 window.__perfReset=()=>{ for(const k of _sec.keys()) _sec.set(k,[0,0]); };
 
 if(enabled){
