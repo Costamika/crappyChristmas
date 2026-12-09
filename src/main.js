@@ -6,6 +6,7 @@ import { player, BASE_MAX_AMMO, BASE_RELOAD_TIME, BASE_PLAYER_SPEED, ammoState }
 import * as THREE from 'three';
 import { renderer, onResize, postfx, initComposer, anyPostFx, setContextRestoredHandler } from './engine/renderer.js';
 import { scene } from './engine/scene.js';
+import { setZone } from './engine/scene.js';
 import { camera } from './engine/camera.js';
 import { isMobileDevice, isTouchUI, viewSize } from './engine/viewport.js';
 import { MW, MH, CS, tileIdx, tileRaw, mapAt, mapBlocked, isBlocking,
@@ -908,6 +909,7 @@ function doShoot(){
         for(const o of aoeKilled) killEnemy(o);
       }
       for(let i=0;i<8;i++) spawnMudParticle(e.x,.4+Math.random()*.3,e.z,i%2?0x6B3A1A:0x8B5E3C,.45);
+      if(dmgMul>1.4){ for(let i=0;i<5;i++) spawnMudParticle(e.x,.5+Math.random()*.4,e.z,0xffd27a,.22+Math.random()*.15); spawnIceSteamFor(e); }
       flashHit('#8B5E3C55');
       pulseXhair();
       if(e.type==='boss'&&e.hp<wasHp) pulseBossBar();
@@ -1062,8 +1064,18 @@ function spawnMuzzleSteam(nx,ny,n=3){
   }
 }
 
-function spawnIceSteam(){
+function spawnIceSteamAt(x,z){
   if(iceSteam.length>=MAX_ICE_STEAM) return;
+  const baseScale=.85+Math.random()*.5;
+  const mesh=acquireIceSteam();
+  mesh.scale.setScalar(baseScale);
+  mesh.position.set(x,2.2+Math.random()*.6,z);
+  const maxLife=1.1+Math.random()*.4;
+  mesh.userData={vy:-(.5+Math.random()*.4),vx:(Math.random()-.5)*.28,vz:(Math.random()-.5)*.28,life:maxLife,maxLife,baseScale};
+  iceSteam.push(mesh);
+}
+function spawnIceSteam(){ spawnIceSteamAt(player.x+(Math.random()-.5)*5,player.z+(Math.random()-.5)*5); }
+function spawnIceSteamFor(e){ if(e&&e.mudded>0) spawnIceSteamAt(e.x,e.z); }
   const px=player.x+(Math.random()-.5)*5;
   const pz=player.z+(Math.random()-.5)*5;
   const baseScale=.85+Math.random()*.5;
@@ -1359,6 +1371,7 @@ function update(dt){
 
   // Zone
   const pmx=Math.floor(player.x/CS), pmz=Math.floor(player.z/CS);
+  setZone(pmz);
   let zoneName='';
   if(pmz<7) zoneName='❄ ЗАМЁРЗШИЙ ДВОРЕЦ';
   else if(pmz<14) zoneName='🧊 ЛЕДЯНЫЕ КАЗАРМЫ';
@@ -1789,12 +1802,20 @@ function loop(ts){
   if(anyPostFx()){
     if(postfx.bloomPass) postfx.bloomPass.enabled=postfx.bloomEnabled;
     if(postfx.crtPass){ postfx.crtPass.enabled=postfx.crtEnabled; if(postfx.crtEnabled) postfx.crtPass.uniforms.uTime.value=ts*0.001; }
+    // Комбо-вспышка: переиспользуем существующий bloom pass, 0 новых объектов
+    if(postfx.bloomPass && postfx.bloomEnabled){
+      if(state.comboMul>=2 && comboFlashT<=0) comboFlashT=.5;
+      if(comboFlashT>0){ comboFlashT-=dt; postfx.bloomPass.strength=lherm(0.55,.95,Math.min(1,comboFlashT/.5)); if(comboFlashT<=0) postfx.bloomPass.strength=0.55; }
+      else postfx.bloomPass.strength=0.55;
+    }
     postfx.composer.render();
   }else{
     renderer.render(scene,camera);
   }
   perfEndFrame();
 }
+let comboFlashT=0;
+function lherm(a,b,t){return a+(b-a)*t;}
 initComposer();
 initInput({
   getMouseSens,

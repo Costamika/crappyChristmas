@@ -45,6 +45,9 @@ export function spawnEnemyAt(type, x, z, {aggro=false}={}){
     _stompIdx:Math.floor(Math.random()*Math.PI*2*1.9/Math.PI),_stompReady:false,
     sprite,shadow,aura,cfg,
     hpBar:makeHPBar(),
+    // 1.5 разнообразие через данные (лёгкое ±15%, поведение не трогаем логику — только разброс)
+    aggroR:cfg.aggroRange!=null ? cfg.aggroRange*(0.85+Math.random()*.3) : null,
+    dashMul:0.9+Math.random()*.2,
   };
   scene.add(e.hpBar);
   enemies.push(e);

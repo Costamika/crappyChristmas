@@ -14,6 +14,7 @@ import { updateCorpse, removeCorpse } from '../combat/effects.js';
 export function enemyShoots(type){return ETYPES[type]?.shootR!=null;}
 
 export function enemyAggroRange(e){
+  if(e.aggroR!=null) return e.aggroR;
   const cfg=ETYPES[e.type];
   if(enemyShoots(e.type)) return (cfg.shootR||16)+2;
   return cfg.aggroRange||5.5;
@@ -123,7 +124,7 @@ export function updateEnemies(dt){
         if(dist>.5) moveEnemy(e, edx/dist*spd2, edz/dist*spd2);
         if(e.canDash&&e.aggroed&&e.dashCD<=0&&e.mudded<=0&&dist>2.2&&dist<7&&eLos){
           e.dashT=e.type==='elite'?.55:.42;
-          e.dashMul=e.type==='elite'?2.4:3.0;
+          e.dashMul=(e.type==='elite'?2.4:3.0)*(e.dashMul||1);
           e.dashCD=e.type==='elite'?4.5:3.2;
           e.hitFlash=.12;
           sfxEnemyApproach(.6,.2);
