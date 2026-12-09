@@ -1673,7 +1673,7 @@ function update(dt){
   updatePrincessHUD();
   updatePrincessMarker();
   updatePrincessSpeech(dt);
-  updateSnow(dt);
+  if(state.phase==='play') updateSnow(dt);
   updateXhairHighlight(dt);
   drawDmgNumbers(fxCtx,fxCanvas.width,fxCanvas.height);
   drawMinimap();
