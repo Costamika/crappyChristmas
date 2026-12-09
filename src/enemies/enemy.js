@@ -479,12 +479,12 @@ export function updateEnemyVisual(e,dt,dist,losOverride){
   if(e.stunStar) e.stunStar.visible=los&&e.stunned>0;
   if(chase&&los){
     if(e._forceStomp){
-      sfxEnemyStomp(dist,e.type);
+      sfxEnemyStomp(dist,e.type,e.x,e.z);
       e._forceStomp=false;
     }
     const stompIdx=Math.floor(phase*1.9/Math.PI);
     if(e._stompIdx!==stompIdx){
-      if(e._stompReady) sfxEnemyStomp(dist,e.type);
+      if(e._stompReady) sfxEnemyStomp(dist,e.type,e.x,e.z);
       e._stompIdx=stompIdx;
     }
     e._stompReady=true;
