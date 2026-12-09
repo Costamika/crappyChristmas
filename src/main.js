@@ -33,7 +33,7 @@ import { princess, princessSay, updatePrincessHUD, updatePrincessMarker, updateP
 import { finishRun, bumpLbSubmitToken } from './ui/leaderboard.js';
 import { pauseGame, resumeGame, getMouseSens, mouseSens } from './ui/pause.js';
 import { getFsGuard } from './ui/menu.js';
-import { perfBeginFrame, perfEndFrame } from './perf.js';
+import { perfBeginFrame, perfEndFrame, perfBeginSection, perfEndSection } from './perf.js';
 setContextRestoredHandler(()=>{ if(state.phase==='play'){ last=performance.now(); renderer.setAnimationLoop(loop); } });
 
 // ══════════════════════════════════════════════════════════════
@@ -1486,8 +1486,8 @@ function update(dt){
 
   const wpnAnimating=input.isShooting||weaponKick>.04||ammoState.reloading||muzzleFlash>0;
   if(wpnAnimating||ammoState.ammo!==_lastWpnAmmo||dualMud!==_lastWpnDual){
-    drawWeaponCanvas(weaponKick);
-    weaponTex.needsUpdate=true;
+    perfBeginSection('weaponDraw'); drawWeaponCanvas(weaponKick);
+    weaponTex.needsUpdate=true; perfEndSection();
     _lastWpnAmmo=ammoState.ammo; _lastWpnDual=dualMud;
   }
   const bobAmp=player.bobAmp||0;
@@ -1504,8 +1504,8 @@ function update(dt){
     weaponSprite2.visible=false;
   }
   if(dualMud!==_lastAmmoLblDual){ setAmmoLabel(dualMud?'ГРЯЗЬ ×2':'ГРЯЗЬ'); _lastAmmoLblDual=dualMud; }
-  const wpnGeom=getWeaponGeom();
-  drawFxOverlay(wpnGeom);
+  perfBeginSection('weapon'); const wpnGeom=getWeaponGeom();
+  drawFxOverlay(wpnGeom); perfEndSection();
 
   // Поворот (стрелки — для клавиатуры без мыши)
   if(input.keys['arrowleft']) player.angle+=player.rotSpeed*dt;
@@ -1669,10 +1669,10 @@ function update(dt){
   updatePrincessHUD();
   updatePrincessMarker();
   updatePrincessSpeech(dt);
-  if(state.phase==='play') updateSnow(dt);
-  updateXhairHighlight(dt);
-  drawDmgNumbers(fxCtx,fxCanvas.width,fxCanvas.height);
-  drawMinimap();
+  perfBeginSection('snow'); if(state.phase==='play') updateSnow(dt); perfEndSection();
+  perfBeginSection('xhair'); updateXhairHighlight(dt); perfEndSection();
+  perfBeginSection('dmgNum'); drawDmgNumbers(fxCtx,fxCanvas.width,fxCanvas.height); perfEndSection();
+  perfBeginSection('minimap'); drawMinimap(); perfEndSection();
 }
 
 // ── GAME STATE ────────────────────────────────────────────────

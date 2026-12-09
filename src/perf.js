@@ -4,6 +4,24 @@ const N=60;
 const frameBuf=new Float32Array(N), jsBuf=new Float32Array(N);
 let idx=0, lastTs=0, t0=0, el=null, uiCD=0;
 export const perf={enabled,fps:0,frameMs:0,jsMs:0};
+let _ss=null,_sd=null;
+export function perfSectionStart(){
+  if(enabled&&!_ss){ _ss=performance.now(); }
+}
+// section: name → авто close. Usage: perfBeginSection('snow'); ...; perfEndSection();
+const _sec=new Map(); let _stack=[];
+export function perfBeginSection(name){
+  if(!enabled) return;
+  _stack.push([name,performance.now()]);
+}
+export function perfEndSection(){
+  if(!enabled||!_stack.length) return;
+  const[name,t]=_stack.pop(); const dt=performance.now()-t;
+  const e=_sec.get(name)||[0,0];
+  _sec.set(name,[e[0]+dt,e[1]+1]);
+}
+window.__perfSections=()=>{ const o={}; for(const[k,v] of _sec) o[k]=(v[0]/v[1]).toFixed(2); return o; };
+window.__perfReset=()=>{ for(const k of _sec.keys()) _sec.set(k,[0,0]); };
 
 if(enabled){
   el=document.createElement('div');
