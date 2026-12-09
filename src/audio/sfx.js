@@ -4,6 +4,40 @@ import { audio, audioVolume, SFX_FILES, sfxBuffers, getSfxCache } from './audio.
 
 export const sfxCd={ step:0, door:0, laugh:0, approach:0 };
 
+import { player } from '../player/player.js';
+
+// «Стерео-направление» врага без PannerNode/listener: pan = sin(угол до врага - угол взгляда)
+function panFor(ex,ez){
+  if(!player) return 0;
+  const dx=ex-player.x, dz=ez-player.z;
+  const a=Math.atan2(dx,dz); // world: +x вправо от экрана, +z от камеры
+  const pan=Math.sin(a-player.angle);
+  return Math.max(-1,Math.min(1,pan));
+}
+// Спектральный «фильтр дальности/грязи»: далёкий или mudded враг звучит глуше.
+function filterFor(dist,mudded){
+  const d=Math.max(0,Math.min(1,(dist||0)/22));
+  const hp=7000-d*6400; // 7000 → 600
+  const m=(mudded>0)?0.35:1;
+  return Math.max(500,hp*m);
+}
+function playSfxPos(name,vol,rate,dist,ex,ez,mudded){
+  if(!audio.ok||!audio.ctx||!sfxBuffers[name]) return;
+  if(audio.ctx.state==='suspended') audio.ctx.resume().catch(()=>{});
+  const ctx=audio.ctx;
+  const s=ctx.createBufferSource();
+  s.buffer=sfxBuffers[name];
+  s.playbackRate.value=rate;
+  const g=ctx.createGain();
+  g.gain.value=Math.min(1,vol*audioVolume.sfx);
+  const pan=ctx.createStereoPanner();
+  pan.pan.value=panFor(ex,ez);
+  const lp=ctx.createBiquadFilter();
+  lp.type='lowpass'; lp.frequency.value=filterFor(dist,mudded);
+  s.connect(lp); lp.connect(pan); pan.connect(g); g.connect(audio.masterGain);
+  s.start(0);
+}
+
 export function playSfx(name,vol=1,rate=1){
   if(!audio.ok) return;
   if(audio.ctx&&sfxBuffers[name]){
@@ -45,30 +79,35 @@ function enemyStompVolume(dist,type){
   return Math.min(1,base*mul);
 }
 
-export function sfxEnemyStomp(dist,type='grunt'){
+export function sfxEnemyStomp(dist,type='grunt',ex=null,ez=null){
   const vol=enemyStompVolume(dist,type);
   if(vol<0.06) return;
-  playSfx('enemy_stomp',vol,.97+Math.random()*.06);
+  if(ex!=null&&ez!=null) playSfxPos('enemy_stomp',vol,.97+Math.random()*.06,dist,ex,ez,false);
+  else playSfx('enemy_stomp',vol,.97+Math.random()*.06);
 }
-export function sfxEnemyAttack(gap=.7){
+export function sfxEnemyAttack(gap=.7,ex=null,ez=null){
   if(!audio.ok) return;
   if(sfxCd.laugh>0) return;
   sfxCd.laugh=gap;
-  playSfx('enemy_attack',.9);
+  if(ex!=null&&ez!=null) playSfxPos('enemy_attack',.9,.97+Math.random()*.05,Math.hypot(ex-player.x,ez-player.z)||0,ex,ez,false);
+  else playSfx('enemy_attack',.9);
 }
-export function sfxEnemyApproach(vol=.4,gap=.35){
+export function sfxEnemyApproach(vol=.4,gap=.35,ex=null,ez=null){
   if(!audio.ok) return;
   if(sfxCd.approach>0) return;
   sfxCd.approach=gap;
-  playSfx('enemy_attack',Math.max(.25,Math.min(.7,vol*.65)));
+  const v=Math.max(.25,Math.min(.7,vol*.65));
+  if(ex!=null&&ez!=null) playSfxPos('enemy_attack',v,.97+Math.random()*.05,Math.hypot(ex-player.x,ez-player.z)||0,ex,ez,false);
+  else playSfx('enemy_attack',v);
 }
-export function sfxDoorOpen(vol=.75){
+export function sfxDoorOpen(vol=.75,ex=null,ez=null){
   if(!audio.ok||sfxCd.door>0) return;
   sfxCd.door=.35;
-  playSfx('door',vol);
+  if(ex!=null&&ez!=null) playSfxPos('door',vol,1,Math.hypot(ex-player.x,ez-player.z)||0,ex,ez,false);
+  else playSfx('door',vol);
 }
 
-export function sfxWarpIn(dist){
+export function sfxWarpIn(dist,ex=null,ez=null){
   if(!audio.ctx||!audio.masterGain) return;
   const ctx=audio.ctx;
   const tt=ctx.currentTime;
@@ -77,6 +116,10 @@ export function sfxWarpIn(dist){
   g.gain.setValueAtTime(0.0001,tt);
   g.gain.linearRampToValueAtTime(vol,tt+.05);
   g.gain.exponentialRampToValueAtTime(0.0001,tt+.5);
+  const pan=ctx.createStereoPanner();
+  pan.pan.value=(ex!=null&&ez!=null)?panFor(ex,ez):0;
+  const lp=ctx.createBiquadFilter();
+  lp.type='lowpass'; lp.frequency.value=filterFor(dist,false);
   g.connect(audio.masterGain);
   const o=ctx.createOscillator();
   o.type='sawtooth';
@@ -86,7 +129,7 @@ export function sfxWarpIn(dist){
   o2.type='sine';
   o2.frequency.setValueAtTime(260,tt);
   o2.frequency.exponentialRampToValueAtTime(1500,tt+.32);
-  o.connect(g); o2.connect(g);
+  o.connect(lp); o2.connect(lp); lp.connect(pan); pan.connect(g);
   o.start(tt); o.stop(tt+.52);
   o2.start(tt); o2.stop(tt+.52);
 }

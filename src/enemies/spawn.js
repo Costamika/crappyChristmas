@@ -53,12 +53,12 @@ export function spawnEnemyAt(type, x, z, {aggro=false}={}){
   enemies.push(e);
   if(aggro){
     kickEnemyStomp(e);
-    sfxEnemyAttack(1.05);
+    sfxEnemyAttack(1.05,ex,ez);
     if(enemyShoots(type)) e.shootTimer=ENEMY_WINDUP+.08;
   } else {
     // Эффект телепортации при обычном появлении (не для ambush-спавна)
     attachSpawnFx(e,ex,ez);
-    sfxWarpIn(Math.hypot(ex-player.x,ez-player.z));
+    sfxWarpIn(Math.hypot(ex-player.x,ez-player.z),ex,ez);
   }
   return e;
 }

@@ -611,8 +611,8 @@ function tryOpenDoor(){
   if(near!==null&&doorOpen[near]<.92){
     doorOpen[near]=1;
     markMinimapDirty();
-    sfxDoorOpen(.8);
     const mx=near%MW, mz=(near/MW)|0;
+    sfxDoorOpen(.8,mx*CS+CS/2,mz*CS+CS/2);
     const mesh=doorMeshes[near];
     if(mesh&&!mesh.userData.particles){mesh.userData.particles=true;spawnDoorParticles(mx,mz);}
   }
@@ -627,7 +627,7 @@ function updateDoors(dt){
     if(d<2.4*CS&&doorOpen[idx]<1){
       const t=doorOpen[idx];
       if(t<.02){
-        sfxDoorOpen(.65);
+        sfxDoorOpen(.65,dr.mx*CS+CS/2,dr.mz*CS+CS/2);
         if(mesh&&!mesh.userData.particles){mesh.userData.particles=true;spawnDoorParticles(dr.mx,dr.mz);}
       }
       const prev=t;
@@ -728,7 +728,7 @@ function breakElfHouse(){
   addShake(.28);
   flashHit('#ff772288');
   showMsg('🧝 ДОМИК РАЗЛЕТЕЛСЯ! ЭЛЬФЫ В АТАКЕ!');
-  sfxEnemyAttack(1.15);
+  sfxEnemyAttack(1.15,cx,cz);
   for(let i=0;i<ELF_HOUSE_ELF_COUNT;i++){
     const a=(i/ELF_HOUSE_ELF_COUNT)*Math.PI*2+Math.random()*.5;
     spawnEnemyAt('elf',cx+Math.sin(a)*1.05,cz+Math.cos(a)*1.0,{aggro:true});

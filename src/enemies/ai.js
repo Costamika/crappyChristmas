@@ -89,14 +89,14 @@ export function updateEnemies(dt){
       if(dist<sr+2&&eLos&&!e.aggroed){
         e.aggroed=true;
         kickEnemyStomp(e);
-        sfxEnemyAttack(1.15);
+        sfxEnemyAttack(1.15,e.x,e.z);
         if(e.shootTimer<ENEMY_WINDUP+.12) e.shootTimer=ENEMY_WINDUP+.12;
       }
       const shotT=e.shootTimer;
       e.shootTimer-=dt;
       if(dist<sr+2&&eLos&&shotT>ENEMY_WINDUP&&e.shootTimer<=ENEMY_WINDUP&&!e.windupLaugh){
         e.windupLaugh=true;
-        sfxEnemyAttack(.9);
+        sfxEnemyAttack(.9,e.x,e.z);
       }
       if(e.shootTimer>ENEMY_WINDUP+.2) e.windupLaugh=false;
       if(e.shootTimer<=0&&dist<sr+2&&eLos){
@@ -127,13 +127,13 @@ export function updateEnemies(dt){
           e.dashMul=(e.type==='elite'?2.4:3.0)*(e.dashMul||1);
           e.dashCD=e.type==='elite'?4.5:3.2;
           e.hitFlash=.12;
-          sfxEnemyApproach(.6,.2);
+          sfxEnemyApproach(.6,.2,e.x,e.z);
         }
       }
       if(!e.aggroed&&dist<ar){
         e.aggroed=true;
         kickEnemyStomp(e);
-        sfxEnemyAttack(1.05);
+        sfxEnemyAttack(1.05,e.x,e.z);
       }
     }
 
@@ -150,7 +150,7 @@ export function updateEnemies(dt){
       if(e.chaseSndT<=0){
         e.chaseSndT=1.8+Math.random()*1.2;
         const vol=Math.max(.22,(1-dist/(ar+1.5))*.55);
-        sfxEnemyApproach(vol,.3);
+        sfxEnemyApproach(vol,.3,e.x,e.z);
       }
     }
     if(mapBlockedR(e.x,e.z,e.r*.7)){
