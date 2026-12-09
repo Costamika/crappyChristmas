@@ -14,8 +14,9 @@ if(enabled){
 
 export function beginFrame(ts){
   if(!enabled) return;
-  if(lastTs) frameBuf[idx]=ts-lastTs;
-  lastTs=ts;
+  const n=ts||performance.now();
+  if(lastTs) frameBuf[idx]=n-lastTs;
+  lastTs=n;
   t0=performance.now();
 }
 export function endFrame(){
