@@ -459,8 +459,8 @@ function makeSecretWeaponSprite(){
 
 function initSecretWeapon(){
   if(secretWeaponPickup){
-    scene.remove(secretWeaponPickup.sprite);
-    if(secretWeaponPickup.ring) scene.remove(secretWeaponPickup.ring);
+    scene.remove(secretWeaponPickup.sprite); if(secretWeaponPickup.sprite.material?.map) secretWeaponPickup.sprite.material.map.dispose(); if(secretWeaponPickup.sprite.material) secretWeaponPickup.sprite.material.dispose();
+    if(secretWeaponPickup.ring){ scene.remove(secretWeaponPickup.ring); secretWeaponPickup.ring.geometry.dispose(); if(secretWeaponPickup.ring.material) secretWeaponPickup.ring.material.dispose(); }
   }
   const wx=SECRET_WEAPON_MX*CS+CS/2, wz=SECRET_WEAPON_MZ*CS+CS/2;
   const sprite=makeSecretWeaponSprite();
@@ -536,8 +536,8 @@ function spawnDoorParticles(mx,mz){
 
 function initPickups(){
   pickups.forEach(p=>{
-    if(p.sprite) scene.remove(p.sprite);
-    if(p.ring) scene.remove(p.ring);
+    if(p.sprite){ scene.remove(p.sprite); if(p.sprite.material?.map) p.sprite.material.map.dispose(); if(p.sprite.material) p.sprite.material.dispose(); }
+    if(p.ring){ scene.remove(p.ring); p.ring.geometry.dispose(); if(p.ring.material) p.ring.material.dispose(); }
   });
   pickups=PICKUP_DEFS.map(p=>{
     const wx=p.x*CS, wz=p.z*CS;
