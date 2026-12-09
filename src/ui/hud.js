@@ -15,6 +15,11 @@ export const bossFillEl=document.getElementById('boss-fill');
 export const bossWrapEl=document.getElementById('boss-wrap');
 const ammoNumEl=document.getElementById('ammo-num');
 const _ammoLblEl=document.getElementById('ammo-lbl');
+const hpFillEl=document.getElementById('hp-fill');
+const armorFillEl=document.getElementById('armor-fill');
+const hpNumEl=document.getElementById('hp-num');
+const armorNumEl=document.getElementById('armor-num');
+let _lastHpInt=-1, _lastArmorInt=-1;
 export function setAmmoLabel(t){ _ammoLblEl.textContent=t; }
 
 let xhairPulseT=0;
@@ -55,11 +60,16 @@ export function syncBombBtn(){
 
 // ── HUD HELPERS ───────────────────────────────────────────────
 export function updateHPUI(){
-  document.getElementById('hp-fill').style.width=(player.hp/player.maxHp*100)+'%';
-  document.getElementById('armor-fill').style.width=(player.armor/player.maxArmor*100)+'%';
-  document.getElementById('hp-num').textContent=Math.max(0,Math.ceil(player.hp));
-  document.getElementById('armor-num').textContent=Math.max(0,Math.ceil(player.armor));
-  drawPortrait();
+  const hpInt=Math.max(0,Math.ceil(player.hp));
+  const armorInt=Math.max(0,Math.ceil(player.armor));
+  if(hpInt!==_lastHpInt||armorInt!==_lastArmorInt){
+    hpFillEl.style.width=(player.hp/player.maxHp*100)+'%';
+    armorFillEl.style.width=(player.armor/player.maxArmor*100)+'%';
+    hpNumEl.textContent=hpInt;
+    armorNumEl.textContent=armorInt;
+    drawPortrait();
+    _lastHpInt=hpInt; _lastArmorInt=armorInt;
+  }
 }
 export function updateAmmoUI(){ammoNumEl.textContent=ammoState.ammo;syncBombBtn();}
 let msgT=null;
@@ -91,6 +101,8 @@ const mmStaticCanvas=document.createElement('canvas');
 mmStaticCanvas.width=64; mmStaticCanvas.height=64;
 const mmStaticCtx=mmStaticCanvas.getContext('2d');
 let mmStaticDirty=true;
+let _mmLastDraw=0;
+const MM_INTERVAL=1000/20; // 20 Гц — мини-карта не обязана быть 60 Гц
 function buildMinimapStatic(){
   mmStaticCtx.fillStyle='#050d14';
   mmStaticCtx.fillRect(0,0,MW*MM_CS,MH*MM_CS);
@@ -106,6 +118,8 @@ function buildMinimapStatic(){
   mmStaticDirty=false;
 }
 export function drawMinimap(){
+  if(performance.now()-_mmLastDraw<MM_INTERVAL) return;
+  _mmLastDraw=performance.now();
   if(mmStaticDirty) buildMinimapStatic();
   mmCtx.drawImage(mmStaticCanvas,0,0);
   mmCtx.font='7px sans-serif'; mmCtx.textAlign='center'; mmCtx.textBaseline='middle';
@@ -147,4 +161,4 @@ export function drawMinimap(){
   mmCtx.lineTo((pmx+_mmFwd.x*2.5)*MM_CS,(pmz+_mmFwd.z*2.5)*MM_CS);
   mmCtx.stroke();
 }
-export function markMinimapDirty(){ mmStaticDirty=true; }
+export function markMinimapDirty(){ mmStaticDirty=true; _mmLastDraw=0; }
