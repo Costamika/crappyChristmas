@@ -1,4 +1,4 @@
-import {ETYPES,PERKS,FLOOR_Y,MUD_COLORS} from './config.js';
+import {ETYPES,FLOOR_Y,MUD_COLORS} from './config.js';
 import { gameState as state } from './core/state.js';
 import { input, keyHeld, clearAllInputState, releasePointerLock, initInput } from './input/input.js';
 import { player, BASE_MAX_AMMO, BASE_RELOAD_TIME, BASE_PLAYER_SPEED, ammoState } from './player/player.js';
@@ -7,7 +7,7 @@ import { renderer, onResize, postfx, initComposer, anyPostFx, setContextRestored
 import { scene } from './engine/scene.js';
 import { camera } from './engine/camera.js';
 import { isMobileDevice, isTouchUI, viewSize } from './engine/viewport.js';
-import { MW, MH, CS, ICE_ZONE_MZ0, ICE_ZONE_MZ1, tileIdx, tileRaw, mapAt, mapBlocked, isBlocking,
+import { MW, MH, CS, tileIdx, tileRaw, mapAt, mapBlocked, isBlocking,
   doorOpen, secretsRev, elfHouseRev, SPAWN_ZONES, elfHouseMeshes,
   ELF_HOUSE_MX, ELF_HOUSE_MZ, ELF_HOUSE_IDX, ELF_HOUSE_HITS_NEEDED, ELF_HOUSE_ELF_COUNT, ELF_HOUSE_ROOF_SCALE, SECRET_WEAPON_MX, SECRET_WEAPON_MZ } from './world/map.js';
 import { mapBlockedR, isWalkable, findFloorSpot } from './world/collision.js';
@@ -19,6 +19,10 @@ import { triggerHitStop, applyHitStop, clearHitStop, updateDmgNumbers, drawDmgNu
 import { killEnemy, playerHurt, resetCombo, tickHurtSfxCD, resetHurtSfxCD, applyEnemyDamage } from './combat/damage.js';
 import { updateEnemies, aliveEnemyCount } from './enemies/ai.js';
 import { spawnWave, spawnEnemyAt, finishBossSpawn } from './enemies/spawn.js';
+import { DIFFICULTY, difficulty, setDifficulty } from './progression/difficulty.js';
+import { addScore, runStats, resetRunStats, beginRunPauseClock, endRunPauseClock, runElapsed, fmtTime } from './progression/scoring.js';
+import { zoneSpeedMul, zoneHint, updateWaveProgression } from './progression/waves.js';
+import { activePerks, tickHpRegen } from './progression/perks.js';
 let _fsGuard=0;
 setContextRestoredHandler(()=>{ if(state.phase==='play'){ last=performance.now(); renderer.setAnimationLoop(loop); } });
 
@@ -27,7 +31,6 @@ setContextRestoredHandler(()=>{ if(state.phase==='play'){ last=performance.now()
 // ══════════════════════════════════════════════════════════════
 
 const xhairEl=document.getElementById('xhair');
-export const scoreEl=document.getElementById('score');
 export const bossFillEl=document.getElementById('boss-fill');
 export const bossWrapEl=document.getElementById('boss-wrap');
 const ammoNumEl=document.getElementById('ammo-num');
@@ -169,7 +172,6 @@ export function sfxWarpIn(dist){
 }
 let mudParticles=[];
 export let princess=null;
-export const activePerks=new Set();
 let _simStamp=0;
 function bumpGameRun(){state.gameRunId++;}
 
@@ -215,13 +217,7 @@ function updateTutorial(dt){
   tutTimer=steps[tutStep].t;
 }
 
-// ── DIFFICULTY & PROGRESSION ──────────────────────────────────
-const DIFFICULTY={
-  easy:  {key:'easy',  label:'ЛЕГКО', ehp:0.75, edmg:0.7,  espeed:0.9,  countMul:0.8, playerArmor:40, regenFloor:75},
-  normal:{key:'normal',label:'НОРМА', ehp:1.0,  edmg:1.0,  espeed:1.0,  countMul:1.0, playerArmor:25, regenFloor:60},
-  hard:  {key:'hard',  label:'АД',    ehp:1.35, edmg:1.35, espeed:1.12, countMul:1.25,playerArmor:15, regenFloor:45},
-};
-export let difficulty=DIFFICULTY.normal;
+// ── PROGRESSION: HIGH SCORES ─────────────────────────────────
 const HS_KEY='dcx3d_highscores_v1';
 function loadHighscores(){
   try{ return JSON.parse(localStorage.getItem(HS_KEY))||{}; }catch(e){ return {}; }
@@ -236,28 +232,6 @@ function saveHighscore(diffKey,rec){
     return better;
   }catch(e){ return false; }
 }
-// Статистика текущего забега (время без паузы/экрана перков)
-export const runStats={kills:0,shots:0,hits:0,startedAt:0,maxCombo:0,damageTaken:0,pausedAccum:0,pauseStarted:0};
-function resetRunStats(){
-  runStats.kills=0;runStats.shots=0;runStats.hits=0;runStats.startedAt=performance.now();
-  runStats.maxCombo=0;runStats.damageTaken=0;runStats.pausedAccum=0;runStats.pauseStarted=0;
-}
-function beginRunPauseClock(){
-  if(!runStats.pauseStarted) runStats.pauseStarted=performance.now();
-}
-function endRunPauseClock(){
-  if(runStats.pauseStarted){
-    runStats.pausedAccum+=performance.now()-runStats.pauseStarted;
-    runStats.pauseStarted=0;
-  }
-}
-function runElapsed(){
-  const now=performance.now();
-  const paused=runStats.pausedAccum+(runStats.pauseStarted?now-runStats.pauseStarted:0);
-  return Math.max(0,(now-runStats.startedAt-paused)/1000);
-}
-function fmtTime(s){ const m=Math.floor(s/60),ss=Math.floor(s%60); return `${m}:${ss.toString().padStart(2,'0')}`; }
-
 // ── ONLINE LEADERBOARD (PHP + SQLite backend) ─────────────────
 const LB={
   url:'stats.php',
@@ -356,7 +330,7 @@ function unlockAudio(){
 }
 let userMuted=false, overlayMuted=false;
 function applyMuteState(){ if(masterGain) masterGain.gain.value=(userMuted||overlayMuted)?0:1; }
-function setAudioMuted(m){ overlayMuted=m; applyMuteState(); }
+export function setAudioMuted(m){ overlayMuted=m; applyMuteState(); }
 function toggleUserMute(){
   userMuted=!userMuted;
   applyMuteState();
@@ -1080,8 +1054,7 @@ function tryRevealSecretFromHit(hit){
   if(secretMeshes[idx]) secretMeshes[idx].visible=false;
   const sx=mx*CS+CS/2, sz=mz*CS+CS/2;
   for(let i=0;i<8;i++) spawnMudParticle(sx,.5,sz,0x6B3A1A,.6);
-  state.score+=50;
-  scoreEl.textContent=String(Math.round(state.score));
+  addScore(50);
   if(mx===SECRET_WEAPON_MX&&mz===SECRET_WEAPON_MZ){
     showMsg('🕵 СЕКРЕТ! +50 — ВТОРОЙ ГРЯЗЕМЁТ ВНУТРИ!');
     revealSecretWeapon();
@@ -1737,7 +1710,7 @@ function saveSettings(){
 }
 
 const bombBtn=document.getElementById('bomb-btn');
-function syncBombBtn(){
+export function syncBombBtn(){
   if(!bombBtn) return;
   const ok=state.phase==='play'&&!ammoState.reloading&&mudBombCD<=0&&ammoState.ammo>=MUD_BOMB_COST;
   bombBtn.style.opacity=ok?'1':'.4';
@@ -1770,7 +1743,7 @@ export function princessSay(key){
   princessSpeechT=2.2;
 }
 
-function spawnPrincess(){
+export function spawnPrincess(){
   _moveFwd.set(0,0,-1).applyEuler(camera.rotation);
   _moveFwd.y=0;
   if(_moveFwd.lengthSq()>1e-6) _moveFwd.normalize();
@@ -1910,7 +1883,7 @@ export function updateHPUI(){
   document.getElementById('armor-num').textContent=Math.max(0,Math.ceil(player.armor));
   drawPortrait();
 }
-function updateAmmoUI(){ammoNumEl.textContent=ammoState.ammo;syncBombBtn();}
+export function updateAmmoUI(){ammoNumEl.textContent=ammoState.ammo;syncBombBtn();}
 let msgT=null;
 export function showMsg(txt){const b=document.getElementById('msg');b.textContent=txt;b.style.opacity='1';if(msgT)clearTimeout(msgT);msgT=setTimeout(()=>b.style.opacity='0',2300);}
 export function flashHit(color){const el=document.getElementById('hit');el.style.background=color;setTimeout(()=>el.style.background='transparent',90);}
@@ -1996,66 +1969,9 @@ function drawMinimap(){
   mmCtx.stroke();
 }
 
-// ── ZONE + WAVE FLAVOR ────────────────────────────────────────
-function zoneSpeedMul(pmz){return(pmz>=ICE_ZONE_MZ0&&pmz<ICE_ZONE_MZ1)?0.9:1;}
-export function zoneKillBonus(pmz){return(pmz>=14&&pmz<21)?1:0;}
-function zoneHint(pmz){
-  if(pmz>=ICE_ZONE_MZ0&&pmz<ICE_ZONE_MZ1) return ' — скользко (−10% скорости)';
-  if(pmz>=14&&pmz<21) return ' — +1 очко за убийство';
-  return '';
-}
-function showPerkChoice(onDone){
-  const pool=PERKS.filter(p=>!activePerks.has(p.id));
-  if(!pool.length){
-    if(onDone) onDone();
-    return;
-  }
-  state.perkAfterCallback=onDone;
-  beginRunPauseClock();
-  resetCombo();
-  state.phase='perk';
-  setAudioMuted(true);
-  renderer.setAnimationLoop(null);
-  releasePointerLock();
-  input.isShooting=false; input.mouseFwd=false; input.mouseLook=false;
-  eprojs.forEach(p=>removeEnemyProjectile(p)); eprojs.length=0;
-  const choices=pool.sort(()=>Math.random()-.5).slice(0,Math.min(3,pool.length));
-  const box=document.getElementById('perk-choices');
-  box.innerHTML='';
-  for(const p of choices){
-    const btn=document.createElement('button');
-    btn.style.cssText='background:#1a2844;color:#fff;border:2px solid #ffdd44;padding:14px 18px;max-width:200px;cursor:pointer;font-family:VT323,monospace;font-size:16px;text-align:left;';
-    const desc=p.id==='hp_regen'?`+5 HP каждые 10 сек (до ${difficulty.regenFloor})`:p.desc;
-    btn.innerHTML=`<div style="font-size:20px;color:#ffdd44;margin-bottom:6px;">${p.label}</div><div style="color:#aaa;font-size:14px;">${desc}</div>`;
-    btn.onclick=()=>applyPerk(p.id);
-    box.appendChild(btn);
-  }
-  document.getElementById('perk-overlay').style.display='flex';
-}
-
-function applyPerk(id){
-  activePerks.add(id);
-  document.getElementById('perk-overlay').style.display='none';
-  if(id==='reload_speed') ammoState.RELOAD_TIME=BASE_RELOAD_TIME*0.6;
-  if(id==='ammo_up'){ammoState.MAX_AMMO+=4;ammoState.ammo=ammoState.MAX_AMMO;updateAmmoUI();}
-  if(id==='speed_boost') player.speed=BASE_PLAYER_SPEED*1.2;
-  endRunPauseClock();
-  state.phase='play';
-  syncBombBtn();
-  setAudioMuted(false);
-  last=performance.now();
-  renderer.setAnimationLoop(loop);
-  if(!isMobileDevice && !input.mouseLocked){
-    const c=document.getElementById('c');
-    if(c&&c.requestPointerLock) c.requestPointerLock();
-  }
-  const cb=state.perkAfterCallback;
-  state.perkAfterCallback=null;
-  if(cb) cb();
-}
-
 // ── UPDATE ────────────────────────────────────────────────────
 let last=0;
+export function restartLoop(){ last=performance.now(); renderer.setAnimationLoop(loop); }
 function update(dt){
   if(state.phase!=='play') return;
   _simStamp++;
@@ -2083,14 +1999,7 @@ function update(dt){
     heartT-=dt;
     if(heartT<=0){ musicHeartbeat(); heartT=player.hp<=12?.62:.9; }
   } else heartT=0;
-  if(activePerks.has('hp_regen')){
-    state.hpRegenTimer-=dt;
-    if(state.hpRegenTimer<=0){
-      state.hpRegenTimer=10;
-      const cap=difficulty.regenFloor;
-      if(player.hp<cap){player.hp=Math.min(cap,player.hp+5);updateHPUI();}
-    }
-  }
+  tickHpRegen(dt);
 
   // Weapon + FX
   mudJetPhase+=dt*6;
@@ -2345,44 +2254,7 @@ function update(dt){
     state.killWatchdog=0;
   }
 
-  if(aliveEnemyCount()===0 && !state.waveSpawning && !state.waveActive && !princess && !state.bossPending){
-    state.waveSpawning=true;
-    const rid=state.gameRunId;
-    const cw=state.wave;
-    if(cw===5&&state.bossSpawned) showMsg('☠ МЕГА-САНТА ПОВЕРЖЕН! ☠');
-    else if(cw>0) showMsg(`☃ ВОЛНА ${cw} ПРОЙДЕНА! ☃`);
-    setTimeout(()=>{
-      if(state.gameRunId!==rid||state.phase!=='play'){state.waveSpawning=false;return;}
-      // Домик эльфов / доп. спавн во время паузы между волнами — не скипать их
-      if(aliveEnemyCount()>0){state.waveSpawning=false;return;}
-      if(cw===5&&state.bossSpawned&&!state.bossAlive){
-        spawnPrincess();
-        state.waveSpawning=false;
-      } else if(cw===4&&!state.bossSpawned&&!state.bossPending){
-        state.wave=5;
-        state.bossPending=true;
-        document.getElementById('wave-txt').textContent='☠ БОСС ☠';
-        showMsg('⚠ МЕГА-САНТА ПРИБЛИЖАЕТСЯ ⚠');
-        state.waveActive=true;
-        setTimeout(()=>{
-          if(state.gameRunId!==rid){state.waveActive=false;state.waveSpawning=false;state.bossPending=false;return;}
-          // Пауза: оставляем state.bossPending — resumeGame() доспавнит
-          if(state.phase!=='play'){state.waveActive=false;state.waveSpawning=false;return;}
-          finishBossSpawn();
-        },1500);
-      } else if(cw<4){
-        state.wave++;
-        document.getElementById('wave-txt').textContent=`ВОЛНА ${state.wave}`;
-        showPerkChoice(()=>{
-          if(state.gameRunId!==rid||state.phase!=='play'){state.waveSpawning=false;return;}
-          spawnWave(state.wave);
-          state.waveSpawning=false;
-        });
-      } else {
-        state.waveSpawning=false;
-      }
-    },2800);
-  }
+  updateWaveProgression();
 
   // Princess
   if(princess){
@@ -2565,7 +2437,7 @@ function updateBestLabel(){
   }
 }
 function selectDifficulty(key){
-  difficulty=DIFFICULTY[key]||DIFFICULTY.normal;
+  setDifficulty(key);
   try{ localStorage.setItem('dcx3d_diff',key); }catch(e){}
   document.querySelectorAll('.diff-btn').forEach(b=>b.classList.toggle('sel',b.dataset.diff===key));
   updateBestLabel();

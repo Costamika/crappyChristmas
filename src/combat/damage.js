@@ -7,10 +7,12 @@ import { CS } from '../world/map.js';
 import { clearSpawnFx, addEnemyMudSplats, syncEnemyMud, ENEMY_BASE_Y } from '../enemies/enemy.js';
 import { triggerHitStop, trimCorpses, spawnDmgNumber } from './effects.js';
 import {
-  runStats, zoneKillBonus, vibrate, sfxKill, sfxHurt, flashHit, addShake,
-  spawnMudParticle, announceKillstreak, princessSay, scoreEl, bossWrapEl,
+  vibrate, sfxKill, sfxHurt, flashHit, addShake,
+  spawnMudParticle, announceKillstreak, princessSay, bossWrapEl,
   updateHPUI, endGame, princess
 } from '../main.js';
+import { runStats, scoreEl } from '../progression/scoring.js';
+import { zoneKillBonus } from '../progression/waves.js';
 
 let hurtSfxCD=0;
 export function tickHurtSfxCD(dt){ if(hurtSfxCD>0) hurtSfxCD-=dt; }
