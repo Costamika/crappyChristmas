@@ -23,6 +23,9 @@ import { DIFFICULTY, difficulty, setDifficulty } from './progression/difficulty.
 import { addScore, runStats, resetRunStats, beginRunPauseClock, endRunPauseClock, runElapsed, fmtTime } from './progression/scoring.js';
 import { zoneSpeedMul, zoneHint, updateWaveProgression } from './progression/waves.js';
 import { activePerks, tickHpRegen } from './progression/perks.js';
+import { audioVolume, unlockAudio, setAudioMuted, toggleUserMute } from './audio/audio.js';
+import { sfxCd, playSfx, sfxShoot, sfxHit, sfxReload, sfxStep, sfxEnemyAttack, sfxDoorOpen } from './audio/sfx.js';
+import { startMusic, stopMusic, updateMusicState, tickHeartbeat, resetHeartbeat, applyMusicVolume } from './audio/music.js';
 let _fsGuard=0;
 setContextRestoredHandler(()=>{ if(state.phase==='play'){ last=performance.now(); renderer.setAnimationLoop(loop); } });
 
@@ -149,34 +152,10 @@ function playerMoveBasis(){
   _moveRight.set(cos,0,-sin);
 }
 
-export function sfxWarpIn(dist){
-  if(!audioCtx||!masterGain) return;
-  const tt=audioCtx.currentTime;
-  const vol=Math.max(.05,.38*(1-Math.min(1,dist/18)));
-  const g=audioCtx.createGain();
-  g.gain.setValueAtTime(0.0001,tt);
-  g.gain.linearRampToValueAtTime(vol,tt+.05);
-  g.gain.exponentialRampToValueAtTime(0.0001,tt+.5);
-  g.connect(masterGain);
-  const o=audioCtx.createOscillator();
-  o.type='sawtooth';
-  o.frequency.setValueAtTime(120,tt);
-  o.frequency.exponentialRampToValueAtTime(900,tt+.35);
-  const o2=audioCtx.createOscillator();
-  o2.type='sine';
-  o2.frequency.setValueAtTime(260,tt);
-  o2.frequency.exponentialRampToValueAtTime(1500,tt+.32);
-  o.connect(g); o2.connect(g);
-  o.start(tt); o.stop(tt+.52);
-  o2.start(tt); o2.stop(tt+.52);
-}
 let mudParticles=[];
 export let princess=null;
 let _simStamp=0;
 function bumpGameRun(){state.gameRunId++;}
-
-// ── HAPTICS (мобильная вибрация) ──────────────────────────────
-export function vibrate(ms){ try{ if(navigator.vibrate) navigator.vibrate(ms); }catch(e){} }
 
 // ── TUTORIAL (подсказки на первой волне) ──────────────────────
 const tutorialSteps=[
@@ -295,254 +274,6 @@ async function lbFetchTop(diff,limit=20){
   return {ok:true,rows:localRows(),local:true};
 }
 
-
-// ── AUDIO ─────────────────────────────────────────────────────
-// Web Audio API: мгновенный старт, дешёвые одновременные звуки, надёжная разблокировка iOS.
-// HTMLAudio — фолбэк, если Web Audio недоступен.
-let audioOk=false, stepTimer=0;
-const SFX_FILES={shoot:'sounds/shoot.wav',hit:'sounds/hit.wav',kill:'sounds/kill.wav',reload:'sounds/reload.wav',hurt:'sounds/player_hit.wav',door:'sounds/door.wav',step:'sounds/step.wav',enemy_attack:'sounds/enemy_attack.wav',enemy_stomp:'sounds/enemy_stomp.wav'};
-let doorSfxCD=0, enemyLaughCD=0, enemyApproachCD=0;
-const sfxCache={};
-let audioCtx=null, masterGain=null;
-const sfxBuffers={};
-function loadSfxBuffer(name){
-  if(!audioCtx) return;
-  fetch(SFX_FILES[name]).then(r=>r.arrayBuffer())
-    .then(b=>audioCtx.decodeAudioData(b))
-    .then(buf=>{sfxBuffers[name]=buf;})
-    .catch(()=>{});
-}
-function unlockAudio(){
-  if(audioOk){ if(audioCtx&&audioCtx.state==='suspended') audioCtx.resume().catch(()=>{}); return; }
-  audioOk=true;
-  try{
-    const AC=window.AudioContext||window.webkitAudioContext;
-    if(AC){
-      audioCtx=new AC();
-      masterGain=audioCtx.createGain();
-      masterGain.gain.value=1;
-      masterGain.connect(audioCtx.destination);
-      for(const n in SFX_FILES) loadSfxBuffer(n);
-      if(audioCtx.state==='suspended') audioCtx.resume().catch(()=>{});
-    }
-  }catch(e){ audioCtx=null; }
-  if(!audioCtx) playSfx('step',.01);
-}
-let userMuted=false, overlayMuted=false;
-function applyMuteState(){ if(masterGain) masterGain.gain.value=(userMuted||overlayMuted)?0:1; }
-export function setAudioMuted(m){ overlayMuted=m; applyMuteState(); }
-function toggleUserMute(){
-  userMuted=!userMuted;
-  applyMuteState();
-  const b=document.getElementById('mute-btn');
-  if(b) b.textContent=userMuted?'🔇':'🔊';
-}
-function playSfx(name,vol=1,rate=1){
-  if(!audioOk) return;
-  if(audioCtx&&sfxBuffers[name]){
-    if(audioCtx.state==='suspended') audioCtx.resume().catch(()=>{});
-    const s=audioCtx.createBufferSource();
-    s.buffer=sfxBuffers[name];
-    s.playbackRate.value=rate;
-    const g=audioCtx.createGain();
-    g.gain.value=Math.min(1,vol*sfxVolume);
-    s.connect(g); g.connect(masterGain);
-    s.start(0);
-    return;
-  }
-  if(audioCtx) return; // Web Audio активен, но буфер ещё грузится — пропускаем
-  const src=SFX_FILES[name]; if(!src) return;
-  if(!sfxCache[name]){const a=new Audio(src);a.preload='auto';sfxCache[name]=a;}
-  const a=sfxCache[name].cloneNode();
-  a.volume=Math.min(1,vol);
-  a.playbackRate=rate;
-  a.play().catch(()=>{});
-}
-function sfxShoot(){playSfx('shoot',.85);}
-function sfxHit(){playSfx('hit',.7);}
-export function sfxKill(){playSfx('kill',.8);}
-function sfxReload(){playSfx('reload',.75);}
-export function sfxHurt(){playSfx('hurt',.9);}
-function sfxStep(){playSfx('step',.85);}
-function enemyStompVolume(dist,type){
-  const cfg=ETYPES[type]||ETYPES.grunt;
-  const far=(cfg.shootR?(cfg.shootR)+2:(cfg.aggroRange||5.5))+3;
-  if(dist>far) return 0;
-  const near=1.0;
-  const t=1-Math.max(0,Math.min(1,(dist-near)/(far-near)));
-  const base=0.52+t*t*0.48;
-  const mul=type==='boss'?1.12:type==='elite'?1.06:1;
-  return Math.min(1,base*mul);
-}
-
-export function sfxEnemyStomp(dist,type='grunt'){
-  const vol=enemyStompVolume(dist,type);
-  if(vol<0.06) return;
-  playSfx('enemy_stomp',vol,.97+Math.random()*.06);
-}
-export function sfxEnemyAttack(gap=.7){
-  if(!audioOk) return;
-  if(enemyLaughCD>0) return;
-  enemyLaughCD=gap;
-  playSfx('enemy_attack',.9);
-}
-export function sfxEnemyApproach(vol=.4,gap=.35){
-  if(!audioOk) return;
-  if(enemyApproachCD>0) return;
-  enemyApproachCD=gap;
-  playSfx('enemy_attack',Math.max(.25,Math.min(.7,vol*.65)));
-}
-function sfxDoorOpen(vol=.75){
-  if(!audioOk||doorSfxCD>0) return;
-  doorSfxCD=.35;
-  playSfx('door',vol);
-}
-document.body.addEventListener('pointerdown',unlockAudio,{passive:true});
-
-// ── MUSIC (процедурная, Web Audio) ────────────────────────────
-// Атмосферный эмбиент в коридорах, боевой трек на волнах, тяжёлый на боссе.
-// Всё через masterGain — mute и оверлеи глушат музыку заодно.
-let musicGain=null, musicMode='none', musicTimer=null, musicStep=0, musicNextTime=0, musicCalmT=0;
-const MUSIC_LOOKAHEAD=0.12, MUSIC_TICK=25;
-const mtf=m=>440*Math.pow(2,(m-69)/12);
-const MSCALE=[57,60,62,64,65,67,69,72]; // A-minor-ish
-function initMusic(){
-  if(!audioCtx||musicGain) return;
-  musicGain=audioCtx.createGain();
-  musicGain.gain.value=0.0001;
-  musicGain.connect(masterGain);
-}
-function musicTone(freq,t,dur,type,vol){
-  if(!audioCtx) return;
-  const o=audioCtx.createOscillator(),g=audioCtx.createGain();
-  o.type=type; o.frequency.value=freq;
-  const a=Math.min(0.03,dur*.3), r=Math.min(dur*.5,.25);
-  g.gain.setValueAtTime(0.0001,t);
-  g.gain.linearRampToValueAtTime(vol,t+a);
-  g.gain.setValueAtTime(vol,t+dur-r);
-  g.gain.linearRampToValueAtTime(0.0001,t+dur);
-  o.connect(g); g.connect(musicGain);
-  o.start(t); o.stop(t+dur+.02);
-}
-function musicBell(freq,t,dur,vol){
-  if(!audioCtx) return;
-  const o=audioCtx.createOscillator(),g=audioCtx.createGain();
-  o.type='sine'; o.frequency.value=freq;
-  g.gain.setValueAtTime(0.0001,t);
-  g.gain.linearRampToValueAtTime(vol,t+.006);
-  g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
-  o.connect(g); g.connect(musicGain);
-  o.start(t); o.stop(t+dur+.02);
-}
-function musicKick(t){
-  if(!audioCtx) return;
-  const o=audioCtx.createOscillator(),g=audioCtx.createGain();
-  o.type='sine';
-  o.frequency.setValueAtTime(140,t);
-  o.frequency.exponentialRampToValueAtTime(45,t+.12);
-  g.gain.setValueAtTime(.16,t);
-  g.gain.exponentialRampToValueAtTime(0.0001,t+.18);
-  o.connect(g); g.connect(musicGain);
-  o.start(t); o.stop(t+.2);
-}
-function scheduleMusicStep(step,t,sd){
-  const mode=musicMode;
-  if(mode==='explore'){
-    if(step%16===0){
-      const chords=[[45,52,60],[41,48,57]];
-      const ch=chords[(step/16)|0];
-      ch.forEach(m=>musicTone(mtf(m),t,sd*15,'sine',.07));
-      ch.forEach(m=>musicTone(mtf(m)*1.004,t,sd*15,'triangle',.04));
-      musicTone(mtf(33),t,sd*15,'sine',.1);
-    }
-    if(step%8===4&&Math.random()<.55){
-      const m=MSCALE[2+((Math.random()*5)|0)];
-      musicBell(mtf(m+12),t,sd*6,.1);
-    }
-  } else if(mode==='combat'){
-    const bass=[45,45,52,48,45,45,53,52];
-    if(step%2===0) musicTone(mtf(bass[(step/2)%bass.length]-12),t,sd*1.8,'sawtooth',.12);
-    const arp=[57,60,64,60,57,64,67,64];
-    musicTone(mtf(arp[step%arp.length]),t,sd*.9,'square',.045);
-    if(step%4===0) musicKick(t);
-  } else if(mode==='boss'){
-    const bass=[45,45,46,45,52,51,45,44];
-    if(step%2===0) musicTone(mtf(bass[(step/2)%bass.length]-12),t,sd*1.6,'sawtooth',.14);
-    if(step%4===0) musicKick(t);
-    if(step%8===2||step%8===6){
-      musicTone(mtf(45),t,sd*2,'square',.055);
-      musicTone(mtf(51),t,sd*2,'square',.045); // тритон — тревога
-    }
-    const arp=[69,72,75,72];
-    musicTone(mtf(arp[step%arp.length]),t,sd*.8,'sawtooth',.028);
-  }
-}
-function musicScheduler(){
-  if(!audioCtx||musicMode==='none') return;
-  const bpm=musicMode==='boss'?150:musicMode==='combat'?124:76;
-  const sd=60/bpm/4;
-  while(musicNextTime<audioCtx.currentTime+MUSIC_LOOKAHEAD){
-    scheduleMusicStep(musicStep,musicNextTime,sd);
-    musicNextTime+=sd;
-    musicStep=(musicStep+1)%32;
-  }
-}
-function startMusic(mode){
-  if(!audioCtx) return;
-  initMusic();
-  if(musicMode===mode&&musicTimer) return;
-  musicMode=mode;
-  const now=audioCtx.currentTime;
-  const target=(mode==='boss'?.4:mode==='combat'?.32:.24)*musicVolume;
-  musicGain.gain.cancelScheduledValues(now);
-  musicGain.gain.setValueAtTime(Math.max(0.0001,musicGain.gain.value),now);
-  musicGain.gain.linearRampToValueAtTime(target,now+1.2);
-  if(!musicTimer){
-    musicNextTime=now+.1;
-    musicTimer=setInterval(musicScheduler,MUSIC_TICK);
-  }
-}
-function stopMusic(){
-  musicMode='none';
-  if(musicGain){
-    const now=audioCtx.currentTime;
-    musicGain.gain.cancelScheduledValues(now);
-    musicGain.gain.setValueAtTime(Math.max(0.0001,musicGain.gain.value),now);
-    musicGain.gain.linearRampToValueAtTime(0.0001,now+.7);
-  }
-  if(musicTimer){clearInterval(musicTimer);musicTimer=null;}
-}
-function updateMusicState(dt){
-  if(!audioCtx||state.phase!=='play') return;
-  let want='explore';
-  if(state.bossAlive) want='boss';
-  else if(aliveEnemyCount()>0) want='combat';
-  const rank={none:0,explore:0,combat:1,boss:2};
-  if(rank[want]>=rank[musicMode]){
-    musicCalmT=0;
-    if(want!==musicMode) startMusic(want);
-  } else {
-    musicCalmT+=dt;
-    if(musicCalmT>4){ musicCalmT=0; startMusic(want); }
-  }
-}
-// Сердцебиение при низком HP — независимо от музыки, через masterGain
-let heartT=0;
-function musicHeartbeat(){
-  if(!audioCtx) return;
-  const t=audioCtx.currentTime;
-  const thump=(tt,v)=>{
-    const o=audioCtx.createOscillator(),g=audioCtx.createGain();
-    o.type='sine';
-    o.frequency.setValueAtTime(80,tt);
-    o.frequency.exponentialRampToValueAtTime(40,tt+.14);
-    g.gain.setValueAtTime(v,tt);
-    g.gain.exponentialRampToValueAtTime(0.0001,tt+.16);
-    o.connect(g); g.connect(masterGain);
-    o.start(tt); o.stop(tt+.18);
-  };
-  thump(t,.5); thump(t+.22,.32);
-}
 
 // ── MUD PARTICLES ─────────────────────────────────────────────
 const mudGeo=new THREE.SphereGeometry(.06,4,4);
@@ -994,7 +725,7 @@ function tryOpenDoor(){
 }
 
 function updateDoors(dt){
-  if(doorSfxCD>0) doorSfxCD-=dt;
+  if(sfxCd.door>0) sfxCd.door-=dt;
   for(let i=0;i<doorList.length;i++){
     const dr=doorList[i];
     const idx=dr.idx, mesh=dr.mesh;
@@ -1698,15 +1429,15 @@ camera.add(weaponSprite2);
 initSecretWeapon();
 
 // Настройки (сохраняются)
-let mouseSens=1.0, sfxVolume=1.0, musicVolume=1.0;
+let mouseSens=1.0;
 try{
   const s=JSON.parse(localStorage.getItem('dcx3d_settings')||'{}');
   if(typeof s.sens==='number') mouseSens=Math.max(.3,Math.min(2.5,s.sens));
-  if(typeof s.sfx==='number') sfxVolume=Math.max(0,Math.min(1,s.sfx));
-  if(typeof s.music==='number') musicVolume=Math.max(0,Math.min(1,s.music));
+  if(typeof s.sfx==='number') audioVolume.sfx=Math.max(0,Math.min(1,s.sfx));
+  if(typeof s.music==='number') audioVolume.music=Math.max(0,Math.min(1,s.music));
 }catch(e){}
 function saveSettings(){
-  try{ localStorage.setItem('dcx3d_settings',JSON.stringify({sens:mouseSens,sfx:sfxVolume,music:musicVolume})); }catch(e){}
+  try{ localStorage.setItem('dcx3d_settings',JSON.stringify({sens:mouseSens,sfx:audioVolume.sfx,music:audioVolume.music})); }catch(e){}
 }
 
 const bombBtn=document.getElementById('bomb-btn');
@@ -1996,9 +1727,8 @@ function update(dt){
   updateTutorial(dt);
   // Сердцебиение при критическом HP
   if(player.hp>0&&player.hp<=25){
-    heartT-=dt;
-    if(heartT<=0){ musicHeartbeat(); heartT=player.hp<=12?.62:.9; }
-  } else heartT=0;
+    tickHeartbeat(dt,player.hp);
+  } else resetHeartbeat();
   tickHpRegen(dt);
 
   // Weapon + FX
@@ -2168,13 +1898,13 @@ function update(dt){
   player.bobY=moving?Math.sin(player.bobPhase)*.06:player.bobY*.85;
   player.bobAmp=(player.bobAmp||0)+((moving?1:0)-(player.bobAmp||0))*Math.min(1,dt*8);
   if(moving){
-    stepTimer-=dt;
-    if(stepTimer<=0){
+    sfxCd.step-=dt;
+    if(sfxCd.step<=0){
       sfxStep();
-      stepTimer=.34;
+      sfxCd.step=.34;
       spawnSnowPuff(player.x+(Math.random()-.5)*.25,player.z+(Math.random()-.5)*.25);
     }
-  }else stepTimer=0;
+  }else sfxCd.step=0;
 
   const shakeX=(Math.random()-.5)*camShake*.08, shakeY=(Math.random()-.5)*camShake*.04;
   camera.position.set(player.x+shakeX,.5+player.bobY+shakeY,player.z+(Math.random()-.5)*camShake*.08);
@@ -2185,8 +1915,8 @@ function update(dt){
   updateSecretWeapon();
   updateWallSplats(dt);
 
-  if(enemyLaughCD>0) enemyLaughCD-=dt;
-  if(enemyApproachCD>0) enemyApproachCD-=dt;
+  if(sfxCd.laugh>0) sfxCd.laugh-=dt;
+  if(sfxCd.approach>0) sfxCd.approach-=dt;
   tickHurtSfxCD(dt);
   if(mudBombCD>0){ mudBombCD-=dt; if(mudBombCD<=0) syncBombBtn(); }
 
@@ -2337,7 +2067,7 @@ async function startGame(){
   eprojs.length=0;
   mudParticles.forEach(p=>releaseMudMesh(p)); mudParticles=[];
   clearWallSplats();
-  doorOpen.fill(0); secretsRev.fill(0); elfHouseRev.fill(0); doorSfxCD=0; enemyLaughCD=0; enemyApproachCD=0;
+  doorOpen.fill(0); secretsRev.fill(0); elfHouseRev.fill(0); sfxCd.door=0; sfxCd.laugh=0; sfxCd.approach=0;
   for(const idx in secretMeshes) if(secretMeshes[idx]) secretMeshes[idx].visible=true;
   resetElfHouse();
   for(const idx in doorMeshes){
@@ -2371,8 +2101,8 @@ async function startGame(){
   ammoState.ammo=ammoState.MAX_AMMO;ammoState.reloading=false;shootCooldown=0;input.isShooting=false;input.mouseFwd=false;input.mouseLook=false;weaponKick=0;
   mudStream=[];muzzleSteam.length=0;iceSteam.forEach(m=>releaseIceSteam(m));iceSteam.length=0;
   clearLightVfx();
-  muzzleFlash=0;camShake=0;mudJetPhase=0;tankDripT=0;state.lastZone='';stepTimer=0;flFlickerPhase=0;
-  clearDmgNumbers(); clearHitStop(); heartT=0; mudBombCD=0;
+  muzzleFlash=0;camShake=0;mudJetPhase=0;tankDripT=0;state.lastZone='';sfxCd.step=0;flFlickerPhase=0;
+  clearDmgNumbers(); clearHitStop(); resetHeartbeat(); mudBombCD=0;
   tutActive=false; if(tutEl()) tutEl().classList.remove('on');
   fxCtx.clearRect(0,0,fxCanvas.width,fxCanvas.height);
   player.x=16*CS+CS/2; player.z=19*CS+CS/2; player.angle=0; player.pitch=0;
@@ -2553,8 +2283,8 @@ document.addEventListener('webkitfullscreenchange',()=>{syncFsBtn();onResize();}
 function syncSettingsUI(){
   const sens=document.getElementById('set-sens'),sfx=document.getElementById('set-sfx'),mus=document.getElementById('set-music');
   if(sens){sens.value=mouseSens;document.getElementById('set-sens-val').textContent=mouseSens.toFixed(1);}
-  if(sfx){sfx.value=sfxVolume;document.getElementById('set-sfx-val').textContent=Math.round(sfxVolume*100)+'%';}
-  if(mus){mus.value=musicVolume;document.getElementById('set-music-val').textContent=Math.round(musicVolume*100)+'%';}
+  if(sfx){sfx.value=audioVolume.sfx;document.getElementById('set-sfx-val').textContent=Math.round(audioVolume.sfx*100)+'%';}
+  if(mus){mus.value=audioVolume.music;document.getElementById('set-music-val').textContent=Math.round(audioVolume.music*100)+'%';}
   const bl=document.getElementById('set-bloom');
   if(bl){bl.value=postfx.bloomEnabled?1:0;document.getElementById('set-bloom-val').textContent=postfx.bloomEnabled?'ВКЛ':'ВЫКЛ';}
   const cr=document.getElementById('set-crt');
@@ -2611,8 +2341,8 @@ document.getElementById('quit-btn').addEventListener('click',quitToMenu);
 (function bindSettings(){
   const sens=document.getElementById('set-sens'),sfx=document.getElementById('set-sfx'),mus=document.getElementById('set-music');
   sens.addEventListener('input',()=>{mouseSens=parseFloat(sens.value);document.getElementById('set-sens-val').textContent=mouseSens.toFixed(1);saveSettings();});
-  sfx.addEventListener('input',()=>{sfxVolume=parseFloat(sfx.value);document.getElementById('set-sfx-val').textContent=Math.round(sfxVolume*100)+'%';saveSettings();});
-  mus.addEventListener('input',()=>{musicVolume=parseFloat(mus.value);document.getElementById('set-music-val').textContent=Math.round(musicVolume*100)+'%';if(musicGain&&musicMode!=='none'){const now=audioCtx.currentTime;const target=(musicMode==='boss'?.4:musicMode==='combat'?.32:.24)*musicVolume;musicGain.gain.cancelScheduledValues(now);musicGain.gain.setValueAtTime(Math.max(0.0001,musicGain.gain.value),now);musicGain.gain.linearRampToValueAtTime(Math.max(0.0001,target),now+.2);}saveSettings();});
+  sfx.addEventListener('input',()=>{audioVolume.sfx=parseFloat(sfx.value);document.getElementById('set-sfx-val').textContent=Math.round(audioVolume.sfx*100)+'%';saveSettings();});
+  mus.addEventListener('input',()=>{audioVolume.music=parseFloat(mus.value);document.getElementById('set-music-val').textContent=Math.round(audioVolume.music*100)+'%';applyMusicVolume();saveSettings();});
   const bl=document.getElementById('set-bloom');
   if(bl) bl.addEventListener('input',()=>{
     postfx.bloomEnabled=parseFloat(bl.value)>=1 && !!postfx.composer;

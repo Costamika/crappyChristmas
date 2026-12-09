@@ -1,0 +1,92 @@
+// ── SFX ───────────────────────────────────────────────────────
+import { ETYPES } from '../config.js';
+import { audio, audioVolume, SFX_FILES, sfxBuffers, getSfxCache } from './audio.js';
+
+export const sfxCd={ step:0, door:0, laugh:0, approach:0 };
+
+export function playSfx(name,vol=1,rate=1){
+  if(!audio.ok) return;
+  if(audio.ctx&&sfxBuffers[name]){
+    if(audio.ctx.state==='suspended') audio.ctx.resume().catch(()=>{});
+    const s=audio.ctx.createBufferSource();
+    s.buffer=sfxBuffers[name];
+    s.playbackRate.value=rate;
+    const g=audio.ctx.createGain();
+    g.gain.value=Math.min(1,vol*audioVolume.sfx);
+    s.connect(g); g.connect(audio.masterGain);
+    s.start(0);
+    return;
+  }
+  if(audio.ctx) return; // Web Audio активен, но буфер ещё грузится — пропускаем
+  const src=SFX_FILES[name]; if(!src) return;
+  const cache=getSfxCache();
+  if(!cache[name]){const a=new Audio(src);a.preload='auto';cache[name]=a;}
+  const a=cache[name].cloneNode();
+  a.volume=Math.min(1,vol);
+  a.playbackRate=rate;
+  a.play().catch(()=>{});
+}
+
+export function sfxShoot(){playSfx('shoot',.85);}
+export function sfxHit(){playSfx('hit',.7);}
+export function sfxKill(){playSfx('kill',.8);}
+export function sfxReload(){playSfx('reload',.75);}
+export function sfxHurt(){playSfx('hurt',.9);}
+export function sfxStep(){playSfx('step',.85);}
+
+function enemyStompVolume(dist,type){
+  const cfg=ETYPES[type]||ETYPES.grunt;
+  const far=(cfg.shootR?(cfg.shootR)+2:(cfg.aggroRange||5.5))+3;
+  if(dist>far) return 0;
+  const near=1.0;
+  const t=1-Math.max(0,Math.min(1,(dist-near)/(far-near)));
+  const base=0.52+t*t*0.48;
+  const mul=type==='boss'?1.12:type==='elite'?1.06:1;
+  return Math.min(1,base*mul);
+}
+
+export function sfxEnemyStomp(dist,type='grunt'){
+  const vol=enemyStompVolume(dist,type);
+  if(vol<0.06) return;
+  playSfx('enemy_stomp',vol,.97+Math.random()*.06);
+}
+export function sfxEnemyAttack(gap=.7){
+  if(!audio.ok) return;
+  if(sfxCd.laugh>0) return;
+  sfxCd.laugh=gap;
+  playSfx('enemy_attack',.9);
+}
+export function sfxEnemyApproach(vol=.4,gap=.35){
+  if(!audio.ok) return;
+  if(sfxCd.approach>0) return;
+  sfxCd.approach=gap;
+  playSfx('enemy_attack',Math.max(.25,Math.min(.7,vol*.65)));
+}
+export function sfxDoorOpen(vol=.75){
+  if(!audio.ok||sfxCd.door>0) return;
+  sfxCd.door=.35;
+  playSfx('door',vol);
+}
+
+export function sfxWarpIn(dist){
+  if(!audio.ctx||!audio.masterGain) return;
+  const ctx=audio.ctx;
+  const tt=ctx.currentTime;
+  const vol=Math.max(.05,.38*(1-Math.min(1,dist/18)));
+  const g=ctx.createGain();
+  g.gain.setValueAtTime(0.0001,tt);
+  g.gain.linearRampToValueAtTime(vol,tt+.05);
+  g.gain.exponentialRampToValueAtTime(0.0001,tt+.5);
+  g.connect(audio.masterGain);
+  const o=ctx.createOscillator();
+  o.type='sawtooth';
+  o.frequency.setValueAtTime(120,tt);
+  o.frequency.exponentialRampToValueAtTime(900,tt+.35);
+  const o2=ctx.createOscillator();
+  o2.type='sine';
+  o2.frequency.setValueAtTime(260,tt);
+  o2.frequency.exponentialRampToValueAtTime(1500,tt+.32);
+  o.connect(g); o2.connect(g);
+  o.start(tt); o.stop(tt+.52);
+  o2.start(tt); o2.stop(tt+.52);
+}

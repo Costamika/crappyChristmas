@@ -6,7 +6,8 @@ import { camera } from '../engine/camera.js';
 import { ENEMY_TEX } from '../world/geometry.js';
 import { canvasFromImage } from '../world/textures.js';
 import { player } from '../player/player.js';
-import { losClear, sfxEnemyStomp } from '../main.js';
+import { losClear } from '../main.js';
+import { sfxEnemyStomp } from '../audio/sfx.js';
 import { triggerHitStop } from '../combat/effects.js';
 
 const _camRight=new THREE.Vector3();

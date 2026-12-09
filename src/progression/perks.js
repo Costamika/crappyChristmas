@@ -9,7 +9,8 @@ import { eprojs, removeEnemyProjectile } from '../enemies/enemy.js';
 import { difficulty } from './difficulty.js';
 import { beginRunPauseClock, endRunPauseClock } from './scoring.js';
 import { resetCombo } from '../combat/damage.js';
-import { updateHPUI, updateAmmoUI, syncBombBtn, setAudioMuted, restartLoop } from '../main.js';
+import { updateHPUI, updateAmmoUI, syncBombBtn, restartLoop } from '../main.js';
+import { setAudioMuted } from '../audio/audio.js';
 
 export const activePerks=new Set();
 
