@@ -8,7 +8,7 @@ import { beginRunPauseClock, endRunPauseClock } from '../progression/scoring.js'
 import { resetCombo } from '../combat/damage.js';
 import { stopMusic, applyMusicVolume } from '../audio/music.js';
 import { finishBossSpawn } from '../enemies/spawn.js';
-import { bumpGameRun, restartLoop } from '../main.js';
+import { bumpGameRun, restartLoop, startGame } from '../main.js';
 import { clearSpawnQueue } from '../enemies/spawn.js';
 import { syncBombBtn } from './hud.js';
 import { updateBestLabel } from './leaderboard.js';
@@ -85,6 +85,11 @@ document.getElementById('pause-btn').addEventListener('click',pauseGame);
 document.getElementById('pause-btn').addEventListener('touchstart',e=>{e.preventDefault();pauseGame();},{passive:false});
 document.getElementById('resume-btn').addEventListener('click',resumeGame);
 document.getElementById('quit-btn').addEventListener('click',quitToMenu);
+document.getElementById('restart-btn').addEventListener('click',()=>{
+  document.getElementById('pause-overlay').style.display='none';
+  state.phase='play';
+  startGame().catch(e=>console.error(e));
+});
 (function bindSettings(){
   const sens=document.getElementById('set-sens'),sfx=document.getElementById('set-sfx'),mus=document.getElementById('set-music');
   sens.addEventListener('input',()=>{mouseSens=parseFloat(sens.value);document.getElementById('set-sens-val').textContent=mouseSens.toFixed(1);saveSettings();});

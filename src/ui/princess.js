@@ -20,6 +20,27 @@ const PRINCESS_LINES={
 };
 const princessSpeechEl=document.getElementById('princess-speech');
 let princessSpeechT=0,princessNearT=0;
+export function princessTakeHit(){
+  if(!princess) return false;
+  princess.mudHits=(princess.mudHits||0)+1;
+  princess.hitFlash=0.35;
+  princess.mudded=2; princess.scared=1;
+  if(princess.sprite.material) princess.sprite.material.color.setHex(0xff69b4);
+  const reached=princess.mudHits>=princess.maxMudHits;
+  if(reached){
+    princessSay('mudHit');
+  }
+  return reached;
+}
+
+export function princessUpdateFlash(dt){
+  if(!princess) return;
+  if(princess.hitFlash>0){
+    princess.hitFlash=Math.max(0,princess.hitFlash-dt);
+    if(princess.hitFlash<=0&&princess.sprite.material) princess.sprite.material.color.setHex(0xffffff);
+  }
+}
+
 export function princessSay(key){
   if(!princess||!princessSpeechEl) return;
   const lines=PRINCESS_LINES[key];
@@ -60,7 +81,7 @@ export function spawnPrincess(){
   ring.rotation.x=-Math.PI/2;
   ring.position.set(px,0.03,pz);
   scene.add(ring);
-  princess={x:px,z:pz,sprite,light:pLight,ring,mudded:0,scared:0,fleeAngle:0,wanderAngle:Math.random()*Math.PI*2,wanderTimer:2,bobPhase:0};
+  princess={x:px,z:pz,sprite,light:pLight,ring,mudded:0,scared:0,fleeAngle:0,wanderAngle:Math.random()*Math.PI*2,wanderTimer:2,bobPhase:0,mudHits:0,maxMudHits:3,hitFlash:0,tintBase:null};
   princessNearT=0;
   document.getElementById('wave-txt').textContent='👸 ПРИНЦЕССА';
   showMsg('👸 ПРИНЦЕССА! ДОГОНИ И ОБЛЕЙ ГРЯЗЬЮ! 💩');
@@ -70,8 +91,11 @@ export function updatePrincessHUD(){
   const el=document.getElementById('princess-hint');
   if(!el||!princess||state.phase!=='play'){if(el)el.style.display='none';return;}
   const dist=Math.hypot(princess.x-player.x,princess.z-player.z);
+  const hits=princess.mudHits||0;
   if(princess.mudded>0){
     el.textContent=dist<2.5?'👸 СПАСИ!':'👸 ОБЛИТА! Подойди ближе ('+dist.toFixed(0)+'м)';
+  }else if(hits>0){
+    el.textContent='👸 Принцесса '+dist.toFixed(0)+'м — попаданий: '+hits+'/'+princess.maxMudHits;
   }else{
     el.textContent='👸 Принцесса '+dist.toFixed(0)+'м — облей грязью!';
   }
@@ -98,6 +122,7 @@ export function updatePrincessMarker(){
 }
 export function resetPrincess(){
   if(princess){
+    princess.mudHits=0; princess.hitFlash=0;
     scene.remove(princess.sprite);scene.remove(princess.light);
     // Освобождаем эксклюзивные ресурсы принцессы (не общие текстуры ENEMY_TEX)
     if(princess.sprite.material) princess.sprite.material.dispose();

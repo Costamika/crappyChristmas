@@ -30,7 +30,7 @@ import { unlockAudio, setAudioMuted, toggleUserMute } from './audio/audio.js';
 import { sfxCd, playSfx, sfxShoot, sfxHit, sfxReload, sfxStep, sfxEnemyAttack, sfxDoorOpen } from './audio/sfx.js';
 import { startMusic, stopMusic, updateMusicState, tickHeartbeat, resetHeartbeat } from './audio/music.js';
 import { xhairEl, bombBtn, updateHPUI, updateAmmoUI, showMsg, flashHit, pulseBossBar, pulseXhair, syncBombBtn, drawMinimap, markMinimapDirty, markMinimapDynamicDirty, tickXhairPulse, clearXhairPulse, setAmmoLabel } from './ui/hud.js';
-import { princess, princessSay, updatePrincessHUD, updatePrincessMarker, updatePrincessSpeech, tickPrincessNear, resetPrincess, resetPrincessSpeech } from './ui/princess.js';
+import { princess, princessSay, princessTakeHit, princessUpdateFlash, updatePrincessHUD, updatePrincessMarker, updatePrincessSpeech, tickPrincessNear, resetPrincess, resetPrincessSpeech } from './ui/princess.js';
 import { finishRun, bumpLbSubmitToken } from './ui/leaderboard.js';
 import { pauseGame, resumeGame, getMouseSens, mouseSens } from './ui/pause.js';
 import { getFsGuard } from './ui/menu.js';
@@ -58,6 +58,14 @@ scene.add(ambient);
 const moonFill=new THREE.DirectionalLight(0x88bbee,0.28);
 moonFill.position.set(-8,14,10);
 scene.add(moonFill);
+
+// Меш луны на небе — можнострелять, заляпывается грязью
+const moonGeo=new THREE.SphereGeometry(1.6,24,24);
+const moonMat=new THREE.MeshBasicMaterial({color:0xf5e6cc});
+const moonMesh=new THREE.Mesh(moonGeo,moonMat);
+moonMesh.position.set(62,46,20);
+moonMesh.userData.isMoon=true;
+scene.add(moonMesh);
 
 const xmasColors=[0xff4444,0x44ff88,0xffdd44,0x5599ff,0xff66bb];
 const lightPositions=[[16,16],[8,24],[24,24],[16,5]];
@@ -937,14 +945,13 @@ function doShoot(){
       if(hits.length>0&&hits[0].distance<wallDist-0.05){
         hitTarget=true;
         runStats.hits++;
-        const wasMud=princess.mudded>0;
-        princess.mudded=2; princess.scared=1; princess.hitFlash=.14;
+        const reached=princessTakeHit();
         addEnemyMudSplats(princess);
         syncPrincessMud(princess);
-        if(!wasMud&&princess.mudded>0) princessSay('mudHit');
-        flashHit('#ff69b444');
+        flashHit('#ff69b466');
         sfxHit();
         for(let i=0;i<6;i++) spawnMudParticle(princess.x,.5,princess.z,0x8B5E3C,.4);
+        if(reached){ winGame(); return true; }
       }
     }
   }
@@ -984,6 +991,21 @@ function doShoot(){
       pulseXhair();
       if(e.type==='boss'&&e.hp<wasHp) pulseBossBar();
       if(e.hp<=0){ killEnemy(e); markMinimapDynamicDirty(); }
+    }
+  }
+
+  // Луна — стреляй в неё, заляпается грязью
+  if(!hitTarget){
+    const moonHits=raycaster.intersectObjects([moonMesh]);
+    if(moonHits.length>0&&moonHits[0].distance<wallDist-0.05){
+      hitTarget=true;
+      runStats.hits++;
+      const mh=moonHits[0];
+      const mx=mh.point.x, my=mh.point.y, mz=mh.point.z;
+      flashHit('#f5e6cc55');
+      sfxHit();
+      for(let i=0;i<8;i++) spawnMudParticle(mx,my,mz,0x8B5E3C,.5);
+      for(let i=0;i<5;i++) spawnMudParticle(mx,my,mz,0x6B3A1A,.4);
     }
   }
 
@@ -1465,7 +1487,7 @@ function update(dt){
     muzzleLight.intensity=0;
   }
   if(camShake>0) camShake*=Math.pow(.02,dt);
-  if(input.isShooting) doShoot();
+  if(input.isShooting&&doShoot()) return;
   if(input.isShooting&&ammoState.ammo>0&&!ammoState.reloading){
     const dripRate=mudStream.length>100?18:mudStream.length>60?35:55;
     if(Math.random()<dt*dripRate){
@@ -1745,7 +1767,7 @@ function update(dt){
       if(!mapBlockedR(princess.x,wz,pR)) princess.z=wz;
     }
     tickPrincessNear(pdist,dt);
-    if(princess.hitFlash>0) princess.hitFlash=Math.max(0,princess.hitFlash-dt);
+    princessUpdateFlash(dt);
     syncPrincessMud(princess);
     princess.sprite.position.set(princess.x,.7+Math.sin(princess.bobPhase)*.05,princess.z);
     princess.light.position.set(princess.x,1.5,princess.z);
