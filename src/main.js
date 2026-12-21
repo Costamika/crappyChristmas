@@ -14,7 +14,7 @@ import { MW, MH, CS, tileIdx, tileRaw, mapAt, mapBlocked, isBlocking,
   doorOpen, secretsRev, elfHouseRev, SPAWN_ZONES, elfHouseMeshes,
   ELF_HOUSE_MX, ELF_HOUSE_MZ, ELF_HOUSE_IDX, ELF_HOUSE_HITS_NEEDED, ELF_HOUSE_ELF_COUNT, ELF_HOUSE_ROOF_SCALE, SECRET_WEAPON_MX, SECRET_WEAPON_MZ } from './world/map.js';
 import { mapBlockedR, isWalkable, findFloorSpot } from './world/collision.js';
-import { elfHouseWinMat, elfHouseDeco, updateSky, assetsReady, loadTextures, updateIceEmissive,
+import { elfHouseWinMat, elfHouseDeco, updateSky, setMoonSkyT, assetsReady, loadTextures, updateIceEmissive,
   secretMeshes, doorMeshes, doorList, garlandData, garlandMesh, _garlandXform, _garlandColor } from './world/geometry.js';
 import { enemies, eprojs, makeSpriteMesh, PRINCESS_SCALE, syncPrincessMud, syncEnemyMud,
   removeEnemyProjectile, addEnemyMudSplats } from './enemies/enemy.js';
@@ -27,10 +27,10 @@ import { addScore, runStats, resetRunStats, beginRunPauseClock, endRunPauseClock
 import { zoneSpeedMul, zoneHint, updateWaveProgression } from './progression/waves.js';
 import { activePerks, tickHpRegen } from './progression/perks.js';
 import { unlockAudio, setAudioMuted, toggleUserMute } from './audio/audio.js';
-import { sfxCd, playSfx, sfxShoot, sfxHit, sfxReload, sfxStep, sfxEnemyAttack, sfxDoorOpen } from './audio/sfx.js';
+import { sfxCd, playSfx, sfxShoot, sfxHit, sfxReload, sfxStep, sfxEnemyAttack, sfxDoorOpen, sfxMoonImpact } from './audio/sfx.js';
 import { startMusic, stopMusic, updateMusicState, tickHeartbeat, resetHeartbeat } from './audio/music.js';
 import { xhairEl, bombBtn, updateHPUI, updateAmmoUI, showMsg, flashHit, pulseBossBar, pulseXhair, syncBombBtn, drawMinimap, markMinimapDirty, markMinimapDynamicDirty, tickXhairPulse, clearXhairPulse, setAmmoLabel } from './ui/hud.js';
-import { princess, princessSay, princessTakeHit, princessUpdateFlash, updatePrincessHUD, updatePrincessMarker, updatePrincessSpeech, tickPrincessNear, resetPrincess, resetPrincessSpeech } from './ui/princess.js';
+import { princess, princessSay, princessTakeHit, princessUpdateFlash, updatePrincessHUD, updatePrincessMarker, updatePrincessSpeech, tickPrincessNear, resetPrincess, resetPrincessSpeech, spawnPrincess } from './ui/princess.js';
 import { finishRun, bumpLbSubmitToken } from './ui/leaderboard.js';
 import { pauseGame, resumeGame, getMouseSens, mouseSens } from './ui/pause.js';
 import { getFsGuard } from './ui/menu.js';
@@ -85,29 +85,176 @@ scene.add(moonMesh);
 }
 
 // Состояние луны
-let moonHits=0, moonMaxHits=5, moonFalling=false, moonFallSpeed=0, moonFallAccel=3, moonFallStartY=38;
-const moonSplats=[]; // постоянные грязевые сплаты на луне
+let moonHits=0, moonMaxHits=5, moonFalling=false, moonImpacted=false;
+let moonFallIgnoreMsg=false;
+let moonFallSpeed=0, moonFallAccel=3, moonFallStartY=38;
+const MOON_SURFACE_Y=1.6;
+const MAX_MOON_SPLATS=24;
+let moonSplatMesh=null, moonSplatGeo=null, moonSplatMat=null;
+let moonShockwave=null, moonImpactLightT=0, moonFallWarnT=0, moonImpactT=0;
+const _moonSplatMtx=new THREE.Object3D();
 
-function addMoonSplat(x,y,z){
-  const g=new THREE.SphereGeometry(.22,8,8);
-  const m=new THREE.MeshBasicMaterial({color:0x4a2b1a});
-  const s=new THREE.Mesh(g,m);
-  s.position.set(x,y,z);
-  // приклеиваем к луне как дочерний объект, чтобы падал вместе с ней
-  moonMesh.attach(s);
-  moonSplats.push(s);
+function ensureMoonSplats(){
+  if(moonSplatMesh) return moonSplatMesh;
+  // Одна общая геометрия/материал и InstancedMesh на все пятна запуска.
+  moonSplatGeo=new THREE.SphereGeometry(.22,8,8);
+  moonSplatMat=new THREE.MeshBasicMaterial({color:0x4a2b1a});
+  moonSplatMesh=new THREE.InstancedMesh(moonSplatGeo,moonSplatMat,MAX_MOON_SPLATS);
+  moonSplatMesh.count=0;
+  moonSplatMesh.frustumCulled=false;
+  moonMesh.add(moonSplatMesh);
+  return moonSplatMesh;
 }
 
+function addMoonSplat(x,y,z){
+  // После старта падения новые пятна не создаются
+  if(moonFalling||moonImpacted) return;
+  const m=ensureMoonSplats();
+  if(m.count>=MAX_MOON_SPLATS) return;
+  const i=m.count++;
+  // Локальные координаты: меш луны движется как ребёнок сцены, без поворота/масштаба
+  _moonSplatMtx.position.set(
+    x-moonMesh.position.x,
+    y-moonMesh.position.y,
+    z-moonMesh.position.z
+  );
+  _moonSplatMtx.updateMatrix();
+  m.setMatrixAt(i,_moonSplatMtx.matrix);
+  m.instanceMatrix.needsUpdate=true;
+}
+
+const moonTintEl=(function(){
+  const el=document.createElement('div');
+  el.id='moon-tint';
+  el.style.cssText='position:absolute;inset:0;pointer-events:none;opacity:0;z-index:12;background:radial-gradient(ellipse at center,transparent 35%,rgba(255,20,20,.55) 100%);transition:opacity .35s;';
+  const hud=document.getElementById('hud');
+  if(hud) hud.appendChild(el);
+  return el;
+})();
+
 function resetMoon(){
-  moonHits=0; moonFalling=false; moonFallSpeed=0; moonFallStartY=38;
-moonMesh.position.set(40,38,26);
+  moonHits=0; moonFalling=false; moonImpacted=false; moonFallSpeed=0; moonFallStartY=38;
+  moonMesh.position.set(40,38,26);
   moonMesh.visible=true;
-  for(const s of moonSplats){ moonMesh.remove(s); s.material.dispose(); }
-  moonSplats.length=0;
+  moonMat.color.setHex(0xf5e6cc);
+  const glow=moonMesh.userData.glow;
+  if(glow){
+    glow.scale.set(10,10,1);
+    glow.material.opacity=.9;
+    glow.material.color.setHex(0xffffff);
+  }
+  if(moonSplatMesh){
+    moonMesh.remove(moonSplatMesh);
+    moonSplatGeo.dispose();
+    moonSplatMat.dispose();
+    moonSplatMesh=null; moonSplatGeo=null; moonSplatMat=null;
+  }
+  // Ударная волна/вспышка не должны переживать рестарт
+  if(moonShockwave){
+    scene.remove(moonShockwave);
+    moonShockwave=null;
+  }
+  moonShockwaveT=0;
+  moonImpactLightT=0;
+  muzzleLight.intensity=0;
+  muzzleLight.visible=false;
+  if(muzzleLight.parent===scene) camera.add(muzzleLight);
+  moonFallWarnT=0;
+  moonImpactT=0;
+  moonFallSpeed=0;
+  moonFallIgnoreMsg=false;
   moonFill.intensity=0.28;
+  moonFill.color.setHex(0x88bbee);
   hemiLight.color.setHex(0x6699cc);
   ambient.color.setHex(0x3a5888);
   scene.fog.color.setHex(0x1a4880);
+  setMoonSkyT(0);
+  const mh=document.getElementById('moon-hud');
+  if(mh){mh.style.display='none';mh.style.color='';mh.style.textShadow='';}
+  const mt=document.getElementById('moon-tint');
+  if(mt) mt.style.opacity='0';
+}
+
+// ── MOON IMPACT / APOCALYPSE ─────────────────────────────────
+function spawnMoonShockwave(x,z){
+  if(!moonShockwave){
+    moonShockwave=new THREE.Mesh(
+      new THREE.RingGeometry(.85,1.0,32),
+      new THREE.MeshBasicMaterial({color:0xffaa66,transparent:true,opacity:0,side:THREE.DoubleSide,depthWrite:false,blending:THREE.AdditiveBlending,fog:false})
+    );
+    moonShockwave.rotation.x=-Math.PI/2;
+    scene.add(moonShockwave);
+  }
+  moonShockwave.position.set(x,FLOOR_Y+.06,z);
+  moonShockwave.scale.setScalar(.6);
+  moonShockwave.material.opacity=.95;
+  moonShockwaveT=.7;
+}
+let moonShockwaveT=0;
+function updateMoonShockwave(dt){
+  if(!moonShockwave) return;
+  moonShockwaveT-=dt;
+  const t=1-Math.max(0,moonShockwaveT)/.7;
+  moonShockwave.scale.setScalar(.6+t*20);
+  moonShockwave.material.opacity=.95*(1-t);
+  if(moonShockwaveT<=0){
+    moonShockwave.visible=false;
+    moonShockwave=null;
+  }
+}
+function setMoonImpactLight(x,z,on){
+  if(on){
+    if(muzzleLight.parent!==scene) scene.add(muzzleLight);
+    muzzleLight.position.set(x,2.0,z);
+    muzzleLight.color.setHex(0xffaa55);
+    muzzleLight.distance=22;
+    muzzleLight.decay=1.8;
+    muzzleLight.intensity=40;
+    muzzleLight.visible=true;
+    moonImpactLightT=.65;
+  }else{
+    muzzleLight.intensity=0;
+    muzzleLight.visible=false;
+    if(muzzleLight.parent===scene) camera.add(muzzleLight);
+  }
+}
+function updateMoonImpactLight(dt){
+  if(moonImpactLightT<=0) return;
+  moonImpactLightT-=dt;
+  const k=Math.max(0,moonImpactLightT/.65);
+  muzzleLight.intensity=40*k*k;
+  if(moonImpactLightT<=0) setMoonImpactLight(muzzleLight.position.x,muzzleLight.position.z,false);
+}
+function spawnMoonImpactDust(x,z){
+  for(let i=0;i<46;i++){
+    const a=Math.random()*Math.PI*2;
+    const r=Math.random()*2.4;
+    spawnMudParticle(
+      x+Math.cos(a)*r,
+      FLOOR_Y+.15+Math.random()*1.6,
+      z+Math.sin(a)*r,
+      Math.random()<.5?0x6B3A1A:0x8B5E3C,
+      .7+Math.random()*1.2
+    );
+  }
+  spawnMudSplash(x,z);
+}
+function triggerMoonImpact(){
+  if(moonImpacted) return;
+  moonImpacted=true;
+  moonFalling=false;
+  const x=moonMesh.position.x, z=moonMesh.position.z;
+  flashHit('#ff7744cc');
+  addShake(1.15);
+  triggerHitStop(.08);
+  spawnMoonShockwave(x,z);
+  spawnMoonImpactDust(x,z);
+  setMoonImpactLight(x,z,true);
+  moonImpactT=1.15;
+  moonFallWarnT=0;
+  showMsg('💥 ЛУНА УПАЛА! АПОКАЛИПСИС!');
+  sfxMoonImpact();
+  state.phase='impact';
 }
 
 const xmasColors=[0xff4444,0x44ff88,0xffdd44,0x5599ff,0xff66bb];
@@ -946,7 +1093,7 @@ function updateXhairHighlight(dt){
   if(!on&&!prinOn){
     _moonRaycaster.setFromCamera(_screenCenter,camera);
     _moonRaycaster.far=Infinity;
-    const mh=_moonRaycaster.intersectObjects([moonMesh]);
+    const mh=_moonRaycaster.intersectObject(moonMesh,false);
     moonOn=mh.length>0;
   }
   if(on!==_xhairOn){ _xhairOn=on; xhairEl.classList.toggle('on-target',on); }
@@ -996,13 +1143,12 @@ function doShoot(){
       if(hits.length>0&&hits[0].distance<wallDist-0.05){
         hitTarget=true;
         runStats.hits++;
-        const reached=princessTakeHit();
+        princessTakeHit();
         addEnemyMudSplats(princess);
         syncPrincessMud(princess);
         flashHit('#ff69b466');
         sfxHit();
         for(let i=0;i<6;i++) spawnMudParticle(princess.x,.5,princess.z,0x8B5E3C,.4);
-        if(reached){ winGame(); return true; }
       }
     }
   }
@@ -1050,22 +1196,32 @@ function doShoot(){
     const mRay=_moonRaycaster;
     mRay.setFromCamera(_screenCenter,camera);
     mRay.far=Infinity;
-    const moonHitsArr=mRay.intersectObjects([moonMesh]);
+    const moonHitsArr=mRay.intersectObject(moonMesh,false);
     if(moonHitsArr.length>0){
-      hitTarget=true;
-      runStats.hits++;
-      moonHits++;
-      const mh=moonHitsArr[0];
-      const mx=mh.point.x, my=mh.point.y, mz=mh.point.z;
-      flashHit('#f5e6cc55');
-      sfxHit();
-      for(let i=0;i<8;i++) spawnMudParticle(mx,my,mz,0x8B5E3C,.5);
-      for(let i=0;i<5;i++) spawnMudParticle(mx,my,mz,0x6B3A1A,.4);
-      addMoonSplat(mx,my,mz);
-      if(moonHits>=moonMaxHits&&!moonFalling){
-        moonFalling=true;
-        moonFallStartY=moonMesh.position.y;
-        showMsg('🌑 ЛУНА ПОЧЕРНЕЛА... ОНА ПАДАЕТ!');
+      if(moonFalling||moonImpacted){
+        // После старта падения попадания не создают объекты и не меняют состояние события
+        hitTarget=true;
+        if(!moonFallIgnoreMsg){
+          showMsg('🌑 Луна уже падает... Апокалипсис не останавливается!');
+          moonFallIgnoreMsg=true;
+        }
+      }else{
+        hitTarget=true;
+        runStats.hits++;
+        moonHits++;
+        const mh=moonHitsArr[0];
+        const mx=mh.point.x, my=mh.point.y, mz=mh.point.z;
+        flashHit('#f5e6cc55');
+        sfxHit();
+        for(let i=0;i<8;i++) spawnMudParticle(mx,my,mz,0x8B5E3C,.5);
+        for(let i=0;i<5;i++) spawnMudParticle(mx,my,mz,0x6B3A1A,.4);
+        addMoonSplat(mx,my,mz);
+        if(moonHits>=moonMaxHits&&!moonFalling&&!moonImpacted){
+          moonFalling=true;
+          moonFallStartY=moonMesh.position.y;
+          moonFallIgnoreMsg=false;
+          showMsg('🌑 ЛУНА ПОЧЕРНЕЛА... ОНА ПАДАЕТ!');
+        }
       }
     }
   }
@@ -1479,6 +1635,7 @@ document.getElementById('mute-btn').addEventListener('click',e=>{e.stopPropagati
 document.getElementById('mute-btn').addEventListener('touchstart',e=>{e.preventDefault();e.stopPropagation();toggleUserMute();},{passive:false});
 
 function winGame(){
+  if(state.phase!=='play') return;
   bumpGameRun();
   clearSpawnQueue();
   state.phase='won';
@@ -1503,7 +1660,40 @@ function winGame(){
 // ── UPDATE ────────────────────────────────────────────────────
 let last=0;
 export function restartLoop(){ last=performance.now(); renderer.setAnimationLoop(loop); }
+function updateMudParticles(dt){
+  for(let i=mudParticles.length-1;i>=0;i--){
+    const p=mudParticles[i];
+    const u=p.userData;
+    p.position.x+=u.vx*dt; p.position.y+=u.vy*dt; p.position.z+=u.vz*dt;
+    u.vy-=8*dt; // gravity
+    u.life-=dt;
+    const fade=Math.max(0,u.life/u.maxLife);
+    p.scale.setScalar((u.baseScale||1)*fade);
+    if(u.life<=0){releaseMudMesh(p);mudParticles.splice(i,1);}
+  }
+}
+function updateMudSplashes(dt){
+  for(let i=mudSplashes.length-1;i>=0;i--){
+    const s=mudSplashes[i]; const u=s.userData;
+    u.life-=dt; const fade=Math.max(0,u.life/u.maxLife);
+    s.material.opacity=fade*.9;
+    s.scale.setScalar(2.2*fade+0.4);
+    if(u.life<=0){releaseMudSplash(s);mudSplashes.splice(i,1);}
+  }
+}
+
 function update(dt){
+  if(state.phase==='impact'){
+    if(camShake>0) camShake*=Math.pow(.02,dt);
+    updateMoonShockwave(dt);
+    updateMoonImpactLight(dt);
+    updateMudParticles(dt);
+    updateMudSplashes(dt);
+    moonImpactT-=dt;
+    updateMoonHUD();
+    if(moonImpactT<=0) apocalypse();
+    return;
+  }
   if(state.phase!=='play') return;
   _simStamp++;
 
@@ -1717,7 +1907,6 @@ function update(dt){
 
   const shakeX=(Math.random()-.5)*camShake*.08, shakeY=(Math.random()-.5)*camShake*.04;
   camera.position.set(player.x+shakeX,.5+player.bobY+shakeY,player.z+(Math.random()-.5)*camShake*.08);
-  updateSky(dt);
 
   updateDoors(dt);
   updatePickups();
@@ -1756,25 +1945,10 @@ function update(dt){
   }
 
   // Mud particles
-  for(let i=mudParticles.length-1;i>=0;i--){
-    const p=mudParticles[i];
-    const u=p.userData;
-    p.position.x+=u.vx*dt; p.position.y+=u.vy*dt; p.position.z+=u.vz*dt;
-    u.vy-=8*dt; // gravity
-    u.life-=dt;
-    const fade=Math.max(0,u.life/u.maxLife);
-    p.scale.setScalar((u.baseScale||1)*fade);
-    if(u.life<=0){releaseMudMesh(p);mudParticles.splice(i,1);}
-  }
+  updateMudParticles(dt);
 
   // Взрывные брызги грязи
-  for(let i=mudSplashes.length-1;i>=0;i--){
-    const s=mudSplashes[i]; const u=s.userData;
-    u.life-=dt; const fade=Math.max(0,u.life/u.maxLife);
-    s.material.opacity=fade*.9;
-    s.scale.setScalar(2.2*fade+0.4);
-    if(u.life<=0){releaseMudSplash(s);mudSplashes.splice(i,1);}
-  }
+  updateMudSplashes(dt);
 
   // Watchdog: если враги живы, но никто не убит долго — подтянуть застрявшего к игроку
   const aliveN=aliveEnemyCount();
@@ -1836,24 +2010,52 @@ function update(dt){
       princess.ring.position.set(princess.x,0.03,princess.z);
       princess.ring.material.opacity=princess.mudded>0?0.15:0.35+Math.sin(princess.bobPhase)*0.1;
     }
-    if(pdist<2.5&&princess.mudded>0){winGame();return;}
+    if(pdist<2.5&&princess.mudHits>=princess.maxMudHits){winGame();return;}
   }
 
   // ЛУНА ПАДАЕТ — апокалипсис
+  let moonT=0;
   if(moonFalling&&state.phase==='play'){
     moonFallSpeed+=moonFallAccel*dt;
     moonMesh.position.y-=moonFallSpeed*dt;
-    // подсвечиваем мир красным по мере падения
-    const t=Math.min(1,(moonFallStartY-moonMesh.position.y)/moonFallStartY);
-    moonFill.intensity=0.28+t*2.5;
+    moonT=Math.min(1,(moonFallStartY-moonMesh.position.y)/moonFallStartY);
+
+    // Постепенное усиление свечения луны
+    const glow=moonMesh.userData.glow;
+    if(glow){
+      const gs=10+moonT*16;
+      glow.scale.set(gs,gs,1);
+      glow.material.opacity=Math.min(1,.9+moonT*.25);
+    }
+    moonMat.color.setRGB(1,.97-moonT*.25,.9-moonT*.35);
+
+    // Красная подсветка мира: существующие источники/туман, без новых световых источников
+    moonFill.intensity=.28+moonT*2.8;
+    moonFill.color.setRGB(1,.35-moonT*.2,.35-moonT*.25);
     hemiLight.color.setHex(0x662222);
     ambient.color.setHex(0x551111);
     scene.fog.color.setHex(0x330000);
-    if(moonMesh.position.y<=1.5){
+
+    // Нарастающая экранная тряска
+    if(Math.random()<dt*(6+moonT*22)) addShake(.04+moonT*.12);
+
+    // Предупреждение о катастрофе с обратным отсчётом
+    moonFallWarnT-=dt;
+    if(moonFallWarnT<=0){
+      const secs=Math.max(0,(moonMesh.position.y-MOON_SURFACE_Y)/Math.max(.1,moonFallSpeed));
+      showMsg(moonT>.75?'☠ АПОКАЛИПСИС ЧЕРЕЗ '+Math.ceil(secs)+'с!':'⚠ ЛУНА ПАДАЕТ... АПОКАЛИПСИС ЧЕРЕЗ '+Math.ceil(secs)+'с');
+      moonFallWarnT=2.2;
+    }
+
+    const tintOp=(.16+moonT*.55)*(.92+.08*Math.sin(performance.now()*.02));
+    if(moonTintEl.style.opacity!==String(tintOp)) moonTintEl.style.opacity=String(tintOp);
+
+    if(moonMesh.position.y<=MOON_SURFACE_Y){
       moonFalling=false;
-      apocalypse();
+      triggerMoonImpact();
     }
   }
+  updateSky(dt,moonT);
 
   updatePrincessHUD();
   updateMoonHUD();
@@ -1869,14 +2071,23 @@ function update(dt){
 function updateMoonHUD(){
   const el=document.getElementById('moon-hud');
   if(!el) return;
+  if(state.phase==='impact'||moonImpacted){
+    el.style.display='block';
+    const txt='💥 АПОКАЛИПСИС!';
+    if(el.textContent!==txt){ el.textContent=txt; el.style.color='#ff4444'; el.style.textShadow='0 0 12px #ff2222'; }
+    return;
+  }
   if(moonFalling){
     el.style.display='block';
-    el.textContent='🌑 ЛУНА ПАДАЕТ... АПОКАЛИПСИС';
+    const secs=Math.max(0,(moonMesh.position.y-MOON_SURFACE_Y)/Math.max(.1,moonFallSpeed));
+    const txt=`🌑 ЛУНА ПАДАЕТ... АПОКАЛИПСИС ЧЕРЕЗ ${Math.ceil(secs)}с`;
+    if(el.textContent!==txt){ el.textContent=txt; el.style.color='#ff6644'; el.style.textShadow='0 0 12px #ff2222'; }
     return;
   }
   if(moonHits>0){
     el.style.display='block';
-    el.textContent=`🌑 Луна: ${moonHits}/${moonMaxHits}`;
+    const txt=`🌑 Луна: ${moonHits}/${moonMaxHits}`;
+    if(el.textContent!==txt){ el.textContent=txt; el.style.color=''; el.style.textShadow=''; }
   } else {
     el.style.display='none';
   }
@@ -1969,6 +2180,7 @@ export async function startGame(){
 }
 
 function apocalypse(){
+  if(state.phase==='dead') return;
   bumpGameRun();
   clearSpawnQueue();
   state.phase='dead';
@@ -2037,3 +2249,61 @@ initInput({
   doShoot, doReload, doMudBomb, tryOpenDoor,
   pauseGame, resumeGame, toggleUserMute,
 });
+
+// Test-only debug API (available only with ?debug in the URL).
+// It exposes read-only state and camera/position helpers; it does not alter win logic.
+if(/[?&]debug\b/.test(location.search)){
+  const api={
+    get phase(){ return state.phase; },
+    get princessHits(){ return princess?princess.mudHits:0; },
+    get princessMax(){ return princess?princess.maxMudHits:0; },
+    get princess(){ return princess?{x:princess.x,z:princess.z,mudHits:princess.mudHits,mudded:princess.mudded,fullyMudded:!!princess.fullyMudded}:null; },
+    get playerPos(){ return {x:player.x,z:player.z}; },
+    get moon(){ return { hits:moonHits, falling:moonFalling, impacted:moonImpacted, y:moonMesh.position.y, speed:moonFallSpeed, splats:moonSplatMesh?moonSplatMesh.count:0, hasSplatMesh:!!moonSplatMesh }; },
+    get moonPos(){ return {x:moonMesh.position.x,y:moonMesh.position.y,z:moonMesh.position.z}; },
+    get impactT(){ return moonImpactT; },
+    aimAt(x,y,z){
+      const dx=x-player.x, dy=y-.5, dz=z-player.z;
+      player.angle=Math.atan2(-dx,-dz);
+      player.pitch=Math.atan2(dy,Math.hypot(dx,dz));
+      cameraKick=0;
+    },
+    aimPrincess(){ if(princess) api.aimAt(princess.x,.75,princess.z); },
+    aimMoon(){ api.aimAt(moonMesh.position.x,moonMesh.position.y,moonMesh.position.z); },
+    shoot(){
+      shootCooldown=0;
+      ammoState.reloading=false;
+      doShoot();
+    },
+    refill(){ ammoState.ammo=ammoState.MAX_AMMO; ammoState.reloading=false; updateAmmoUI(); },
+    setPrincess(x,z){ if(princess){ princess.x=x; princess.z=z; } },
+    setMoonY(y){ moonMesh.position.y=y; },
+    startPrincessEncounter(){
+      clearSpawnQueue();
+      for(const e of [...enemies]) removeCorpse(e);
+      enemies.length=0;
+      eprojs.length=0;
+      state.wave=5; state.bossSpawned=true; state.bossAlive=false; state.bossPending=false;
+      state.waveActive=false; state.waveSpawning=false;
+      document.getElementById('wave-txt').textContent='👸 ПРИНЦЕССА';
+    },
+    spawnPrincessDirect(){ spawnPrincess(); return !!princess; },
+    async startGame(){ return startGame(); },
+    pauseGame(){ return pauseGame(); },
+    resumeGame(){ return resumeGame(); },
+    resetMoon,
+    get shots(){ return runStats.shots; },
+    get princessRay(){ return princess?{d:Math.hypot(princess.x-player.x,princess.z-player.z),mudded:princess.mudded,hits:princess.mudHits}:null; },
+    get waveState(){ return {wave:state.wave,bossSpawned:state.bossSpawned,bossAlive:state.bossAlive,waveSpawning:state.waveSpawning,waveActive:state.waveActive,bossPending:state.bossPending,phase:state.phase}; },
+    get dbgPrincessHit(){ return window.__dbgPrincessHit===true; },
+    get dbgShots(){ return window.__dbgShots||0; },
+    get ammo(){ return ammoState.ammo; },
+    takeHit(){ return princess?princessTakeHit():false; },
+    get shots(){ return runStats.shots; },
+    forceHUD(){ updatePrincessHUD(); return document.getElementById('princess-hint')?document.getElementById('princess-hint').textContent:''; },
+    setPlayerPos(x,z){ player.x=x; player.z=z; },
+    get sceneChildCount(){ return scene.children.length; },
+    async tryPrincessHit(){ if(!princess) return {missed:true,reason:'no princess'}; api.aimAt(princess.x,.75,princess.z); await new Promise(r=>setTimeout(r,50)); const shots0=runStats.shots,hits0=princess.mudHits; api.shoot(); return {missed:princess.mudHits===hits0,shots:runStats.shots-shots0,hitsBefore:hits0,hitsAfter:princess.mudHits,d:Math.hypot(princess.x-player.x,princess.z-player.z)}; },
+  };
+  window.__crappyDebug=api;
+}

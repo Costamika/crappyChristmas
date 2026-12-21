@@ -6,6 +6,7 @@ import { camera } from '../engine/camera.js';
 import { scene } from '../engine/scene.js';
 import { SPAWN_ZONES } from '../world/map.js';
 import { isWalkable, findFloorSpot } from '../world/collision.js';
+import { MUD_COLORS } from '../config.js';
 import { makeSpriteMesh, PRINCESS_SCALE } from '../enemies/enemy.js';
 import { showMsg } from './hud.js';
 import { losClear } from '../main.js';
@@ -16,6 +17,7 @@ const PRINCESS_LINES={
   enemyKilled:['Ура!','Так им!','Молодец!','💪'],
   playerHurt:['Держись!','Осторожно!','Ай!'],
   mudHit:['ТЫ ЧТО?!','ГРЯЗНУЛЯ!','😱 НЕТ!'],
+  mudFull:['ВСЁ ГРЯЗНО!','ТЫ МЕНЯ ОБЛЕЛ!','😱 Я ОКРУЖЕНА ГРЯЗЬЮ!'],
   playerNear:['Не подходи!','Отойди!','Эй!'],
 };
 const princessSpeechEl=document.getElementById('princess-speech');
@@ -28,7 +30,24 @@ export function princessTakeHit(){
   if(princess.sprite.material) princess.sprite.material.color.setHex(0xff69b4);
   const reached=princess.mudHits>=princess.maxMudHits;
   if(reached){
-    princessSay('mudHit');
+    princess.fullyMudded=true;
+    princessSay('mudFull');
+    // Финальное попадание — дополнительные пятна, чтобы принцесса была вся в грязи
+    if(!princess.mudSplats) princess.mudSplats=[];
+    for(let i=0;i<8;i++){
+      princess.mudSplats.push({
+        xOff:(Math.random()-.5)*.9,
+        yOff:.05+Math.random()*.85,
+        r:.10+Math.random()*.16,
+        life:6+Math.random()*4,
+        maxLife:10,
+        color:MUD_COLORS[i%MUD_COLORS.length],
+        drip:Math.random()<.5,
+        dripH:.05+Math.random()*.12,
+      });
+    }
+    if(princess.mudSplats.length>26) princess.mudSplats.splice(0,princess.mudSplats.length-26);
+    princess._mudDirty=true;
   }
   return reached;
 }
@@ -37,7 +56,10 @@ export function princessUpdateFlash(dt){
   if(!princess) return;
   if(princess.hitFlash>0){
     princess.hitFlash=Math.max(0,princess.hitFlash-dt);
-    if(princess.hitFlash<=0&&princess.sprite.material) princess.sprite.material.color.setHex(0xffffff);
+    if(princess.hitFlash<=0&&princess.sprite.material){
+      // После вспышки возвращаем обычный цвет; в полностью облитом состоянии — бурый оттенок
+      princess.sprite.material.color.setHex(princess.fullyMudded?0x8b5e3c:0xffffff);
+    }
   }
 }
 
@@ -81,7 +103,7 @@ export function spawnPrincess(){
   ring.rotation.x=-Math.PI/2;
   ring.position.set(px,0.03,pz);
   scene.add(ring);
-  princess={x:px,z:pz,sprite,light:pLight,ring,mudded:0,scared:0,fleeAngle:0,wanderAngle:Math.random()*Math.PI*2,wanderTimer:2,bobPhase:0,mudHits:0,maxMudHits:3,hitFlash:0,tintBase:null};
+  princess={x:px,z:pz,sprite,light:pLight,ring,mudded:0,scared:0,fleeAngle:0,wanderAngle:Math.random()*Math.PI*2,wanderTimer:2,bobPhase:0,mudHits:0,maxMudHits:3,hitFlash:0,fullyMudded:false,mudSplats:[],tintBase:null};
   princessNearT=0;
   document.getElementById('wave-txt').textContent='👸 ПРИНЦЕССА';
   showMsg('👸 ПРИНЦЕССА! ДОГОНИ И ОБЛЕЙ ГРЯЗЬЮ! 💩');
@@ -92,10 +114,14 @@ export function updatePrincessHUD(){
   if(!el||!princess||state.phase!=='play'){if(el)el.style.display='none';return;}
   const dist=Math.hypot(princess.x-player.x,princess.z-player.z);
   const hits=princess.mudHits||0;
-  if(princess.mudded>0){
-    el.textContent=dist<2.5?'👸 СПАСИ!':'👸 ОБЛИТА! Подойди ближе ('+dist.toFixed(0)+'м)';
+  const max=princess.maxMudHits||3;
+  const progress=hits+'/'+max;
+  if(hits>=max){
+    el.textContent='👸 ОБЛИТА ('+progress+')! Подойди вплотную';
+  }else if(princess.mudded>0){
+    el.textContent='👸 ОБЛИТА ('+progress+')! Подойди ближе ('+dist.toFixed(0)+'м)';
   }else if(hits>0){
-    el.textContent='👸 Принцесса '+dist.toFixed(0)+'м — попаданий: '+hits+'/'+princess.maxMudHits;
+    el.textContent='👸 Принцесса '+dist.toFixed(0)+'м — попадания '+progress;
   }else{
     el.textContent='👸 Принцесса '+dist.toFixed(0)+'м — облей грязью!';
   }
@@ -123,6 +149,8 @@ export function updatePrincessMarker(){
 export function resetPrincess(){
   if(princess){
     princess.mudHits=0; princess.hitFlash=0;
+    princess.fullyMudded=false;
+    if(princess.mudSplats) princess.mudSplats.length=0;
     scene.remove(princess.sprite);scene.remove(princess.light);
     // Освобождаем эксклюзивные ресурсы принцессы (не общие текстуры ENEMY_TEX)
     if(princess.sprite.material) princess.sprite.material.dispose();

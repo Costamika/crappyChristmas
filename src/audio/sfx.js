@@ -107,6 +107,44 @@ export function sfxDoorOpen(vol=.75,ex=null,ez=null){
   else playSfx('door',vol);
 }
 
+export function sfxMoonImpact(){
+  if(!audio.ctx||!audio.masterGain) return;
+  if(audio.ctx.state==='suspended') audio.ctx.resume().catch(()=>{});
+  const ctx=audio.ctx, tt=ctx.currentTime;
+  const g=ctx.createGain();
+  g.gain.setValueAtTime(0.0001,tt);
+  g.gain.exponentialRampToValueAtTime(1.0,tt+.02);
+  g.gain.exponentialRampToValueAtTime(0.0001,tt+1.6);
+  g.connect(audio.masterGain);
+  // Низкочастотный бум — основа удара
+  const o=ctx.createOscillator();
+  o.type='sine';
+  o.frequency.setValueAtTime(90,tt);
+  o.frequency.exponentialRampToValueAtTime(28,tt+1.2);
+  const o2=ctx.createOscillator();
+  o2.type='sawtooth';
+  o2.frequency.setValueAtTime(45,tt);
+  o2.frequency.exponentialRampToValueAtTime(16,tt+1.4);
+  const lp=ctx.createBiquadFilter();
+  lp.type='lowpass'; lp.frequency.value=220; lp.Q.value=2;
+  const g2=ctx.createGain(); g2.gain.value=.5;
+  o.connect(lp); o2.connect(lp); lp.connect(g2); g2.connect(g);
+  o.start(tt); o.stop(tt+1.7);
+  o2.start(tt); o2.stop(tt+1.7);
+  // Короткий верхний удар для ощущения удара о поверхность
+  const o3=ctx.createOscillator();
+  o3.type='square';
+  o3.frequency.setValueAtTime(180,tt);
+  o3.frequency.exponentialRampToValueAtTime(40,tt+.35);
+  const g3=ctx.createGain();
+  g3.gain.setValueAtTime(.5,tt);
+  g3.gain.exponentialRampToValueAtTime(.0001,tt+.4);
+  const lp3=ctx.createBiquadFilter();
+  lp3.type='lowpass'; lp3.frequency.value=500;
+  o3.connect(lp3); lp3.connect(g3); g3.connect(audio.masterGain);
+  o3.start(tt); o3.stop(tt+.45);
+}
+
 export function sfxWarpIn(dist,ex=null,ez=null){
   if(!audio.ctx||!audio.masterGain) return;
   const ctx=audio.ctx;

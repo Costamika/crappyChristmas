@@ -34,6 +34,7 @@ scene.background=new THREE.Color(0x0c2848);
 const SKY_RADIUS=55;
 const skyUniforms={
   uTime:{value:0},
+  uRed:{value:0},
 };
 const skyMat=new THREE.ShaderMaterial({
   uniforms:skyUniforms,
@@ -49,8 +50,9 @@ const skyMat=new THREE.ShaderMaterial({
       gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
     }`,
   fragmentShader:`
-    uniform float uTime;
-    varying vec3 vDir;
+uniform float uTime;
+  uniform float uRed;
+  varying vec3 vDir;
     float hash(vec3 p){
       return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);
     }
@@ -93,6 +95,11 @@ const skyMat=new THREE.ShaderMaterial({
         float w=hash(floor(d*90.0));
         col+=vec3(s*w*0.1)*vec3(1.0,0.94,0.78);
       }
+      vec3 redZenith=vec3(0.20,0.015,0.015);
+      vec3 redHorizon=vec3(0.42,0.035,0.015);
+      vec3 redCol=mix(redHorizon,redZenith,pow(max(up,0.0),0.55));
+      col=mix(col,redCol,uRed*0.85);
+      col*=1.0-0.45*uRed;
       gl_FragColor=vec4(col,1.0);
     }`,
 });
@@ -101,10 +108,14 @@ skySphere.frustumCulled=false;
 skySphere.renderOrder=-1000;
 scene.add(skySphere);
 let skyTime=0;
-export function updateSky(dt){
+export function updateSky(dt, moonT=0){
   skySphere.position.copy(camera.position);
   skyTime+=dt;
   skyUniforms.uTime.value=skyTime;
+  skyUniforms.uRed.value=moonT;
+}
+export function setMoonSkyT(t){
+  skyUniforms.uRed.value=Math.max(0,Math.min(1,t));
 }
 
 
