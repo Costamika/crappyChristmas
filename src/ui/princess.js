@@ -99,7 +99,14 @@ export function updatePrincessMarker(){
 export function resetPrincess(){
   if(princess){
     scene.remove(princess.sprite);scene.remove(princess.light);
-    if(princess.ring) scene.remove(princess.ring);
+    // Освобождаем эксклюзивные ресурсы принцессы (не общие текстуры ENEMY_TEX)
+    if(princess.sprite.material) princess.sprite.material.dispose();
+    if(princess.sprite.userData?.mudTex) princess.sprite.userData.mudTex.dispose();
+    if(princess.ring){
+      scene.remove(princess.ring);
+      princess.ring.geometry.dispose();
+      if(princess.ring.material) princess.ring.material.dispose();
+    }
     princess=null;
   }
 }

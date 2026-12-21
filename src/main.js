@@ -21,7 +21,7 @@ import { enemies, eprojs, makeSpriteMesh, PRINCESS_SCALE, syncPrincessMud, syncE
 import { triggerHitStop, applyHitStop, clearHitStop, updateDmgNumbers, drawDmgNumbers, clearDmgNumbers, dmgNumbersActive, addWallSplats, updateWallSplats, clearWallSplats, removeCorpse } from './combat/effects.js';
 import { killEnemy, playerHurt, resetCombo, tickHurtSfxCD, resetHurtSfxCD, applyEnemyDamage } from './combat/damage.js';
 import { updateEnemies, aliveEnemyCount } from './enemies/ai.js';
-import { spawnWave, spawnEnemyAt, finishBossSpawn } from './enemies/spawn.js';
+import { spawnWave, spawnEnemyAt, finishBossSpawn, updateSpawnQueue, clearSpawnQueue } from './enemies/spawn.js';
 import { difficulty } from './progression/difficulty.js';
 import { addScore, runStats, resetRunStats, beginRunPauseClock, endRunPauseClock, runElapsed, fmtTime } from './progression/scoring.js';
 import { zoneSpeedMul, zoneHint, updateWaveProgression } from './progression/waves.js';
@@ -105,15 +105,16 @@ scene.add(camera);
 
 // Зональное освещение (без новых источников — только смена цветов существующих)
 function applyZoneLighting(pmz){
-  let hemi=0x6699cc, amb=0x3a5888, fill=0x88bbee;
-  if(pmz<7){hemi=0x6699cc;amb=0x3a5888;fill=0x88bbee;}
-  else if(pmz<14){hemi=0x7fb2e0;amb=0x224166;fill=0x4488cc;}
-  else if(pmz<21){hemi=0xffb366;amb=0x4a3828;fill=0xcc8844;}
-  else if(pmz<28){hemi=0x88aacc;amb=0x35556a;fill=0x6688aa;}
-  else {hemi=0xff6a44;amb=0x6a1f2b;fill=0xcc4444;}
+  let hemi=0x6699cc, amb=0x3a5888, fill=0x88bbee, fog=0x1a4880;
+  if(pmz<7){hemi=0x6699cc;amb=0x3a5888;fill=0x88bbee;fog=0x1a4880;}
+  else if(pmz<14){hemi=0x7fb2e0;amb=0x224166;fill=0x4488cc;fog=0x0d2a4a;}
+  else if(pmz<21){hemi=0xffb366;amb=0x4a3828;fill=0xcc8844;fog=0x2a1a08;}
+  else if(pmz<28){hemi=0x88aacc;amb=0x35556a;fill=0x6688aa;fog=0x1a1a2a;}
+  else {hemi=0xff6a44;amb=0x6a1f2b;fill=0xcc4444;fog=0x2a0808;}
   hemiLight.color.setHex(hemi);
   ambient.color.setHex(amb);
   moonFill.color.setHex(fill);
+  scene.fog.color.setHex(fog);
 }
 
 // Снегопад (InstancedMesh)
@@ -408,7 +409,7 @@ function updateFloorDrips(dt){
 const _vigEl=document.getElementById('vig');
 const _warmEdgeEl=document.getElementById('warm-edge');
 const _iceTintEl=document.getElementById('ice-tint');
-let _lastVigLow=null, _lastWarmOp='', _lastIceOp='';
+let _lastVigLow=null, _lastWarmOp='', _lastIceOp='', _lastPrisonOp='', _lastBossOp='';
 function updateScreenFx(dt,pmx,pmz){
   const hr=player.hp/player.maxHp;
   const low=hr<.35;
@@ -433,6 +434,15 @@ function updateScreenFx(dt,pmx,pmz){
   const iceOp=(pmz>=8&&pmz<14)?'.75':'0';
   if(iceOp!==_lastIceOp){ _iceTintEl.style.opacity=iceOp; _lastIceOp=iceOp; }
 
+  // Тюрьма — тёмная тревожная дымка; камера босса — красная угроза
+  let prisonOp='0', bossOp='0';
+  if(pmz>=21&&pmz<28) prisonOp=String(.45+.15*Math.abs(Math.sin(performance.now()*0.003)));
+  if(pmz>=28) bossOp=String(.35+.15*Math.abs(Math.sin(performance.now()*0.004)));
+  const _prisEl=document.getElementById('prison-tint');
+  const _bossEl=document.getElementById('boss-tint');
+  if(_prisEl){if(prisonOp!==_lastPrisonOp){_prisEl.style.opacity=prisonOp;_lastPrisonOp=prisonOp;}}
+  if(_bossEl){if(bossOp!==_lastBossOp){_bossEl.style.opacity=bossOp;_lastBossOp=bossOp;}}
+
   tickXhairPulse(dt);
 
   flFlickerPhase+=dt;
@@ -445,7 +455,7 @@ function clearLightVfx(){
   _vigEl.classList.remove('low-hp');
   _warmEdgeEl.style.opacity='0';
   _iceTintEl.style.opacity='0';
-  _lastVigLow=null; _lastWarmOp=''; _lastIceOp='';
+  _lastVigLow=null; _lastWarmOp=''; _lastIceOp=''; _lastPrisonOp=''; _lastBossOp='';
   document.getElementById('boss-bg').classList.remove('boss-hit');
   flashlight.intensity=FL_BASE_INTENSITY;
   snowPuffs.forEach(m=>{m.visible=false;snowPuffPool.push(m);}); snowPuffs.length=0;
@@ -926,6 +936,7 @@ function doShoot(){
       const hits=raycaster.intersectObjects([princess.sprite]);
       if(hits.length>0&&hits[0].distance<wallDist-0.05){
         hitTarget=true;
+        runStats.hits++;
         const wasMud=princess.mudded>0;
         princess.mudded=2; princess.scared=1; princess.hitFlash=.14;
         addEnemyMudSplats(princess);
@@ -1386,6 +1397,7 @@ document.getElementById('mute-btn').addEventListener('touchstart',e=>{e.preventD
 
 function winGame(){
   bumpGameRun();
+  clearSpawnQueue();
   state.phase='won';
   stopMusic();
   setAudioMuted(true);
@@ -1708,6 +1720,7 @@ function update(dt){
   }
 
   updateWaveProgression();
+  updateSpawnQueue(dt);
 
   // Princess
   if(princess){
@@ -1840,6 +1853,7 @@ export async function startGame(){
 
 export function endGame(){
   bumpGameRun();
+  clearSpawnQueue();
   state.phase='dead';
   stopMusic();
   setAudioMuted(true);

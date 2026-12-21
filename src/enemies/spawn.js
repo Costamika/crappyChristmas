@@ -90,11 +90,45 @@ export function spawnEnemy(type, preferFar=false){
 }
 
 
+// ── MANAGED SPAWN QUEUE (паузо-устойчивая очередь появления) ───
+let spawnQueue=[];      // {type, preferFar}
+let spawnTimer=0;       // мс до следующего спавна
+let spawnRunId=0;       // защита от устаревших волн
+let spawnActive=false;  // очередь идёт
+
+export function clearSpawnQueue(){
+  spawnQueue=[]; spawnTimer=0; spawnActive=false; spawnRunId=0;
+  state.waveActive=false; state.waveSpawning=false;
+}
+
+export function updateSpawnQueue(dt){
+  if(!spawnActive||spawnRunId!==state.gameRunId){
+    if(spawnActive) clearSpawnQueue();
+    return;
+  }
+  // Пауза — стопорим очередь, сохраняя остаток времени
+  if(state.phase!=='play'){ return; }
+  spawnTimer-=dt*1000;
+  if(spawnTimer<=0){
+    const next=spawnQueue.shift();
+    if(next){
+      spawnEnemy(next.type,next.preferFar);
+      spawnTimer+=400; // текущая задержка между Appearance
+    } else {
+      spawnActive=false;
+      spawnRunId=0;
+      state.waveActive=false;
+      state.waveSpawning=false;
+    }
+  }
+}
+
 // ── WAVE LOGIC ────────────────────────────────────────────────
 export function spawnWave(w){
+  clearSpawnQueue();
   const rid=state.gameRunId;
+  spawnRunId=rid;
   const counts=WAVE_COMP[w]||{grunt:2+w,elf:Math.max(0,w-1),carrot:Math.floor(w/2),elite:w>3?1:0};
-  let delay=0;
   const allSpawns=[];
   for(const[type,count] of Object.entries(counts)){
     let n=count;
@@ -108,16 +142,13 @@ export function spawnWave(w){
     for(let i=0;i<extra;i++) allSpawns.push('grunt');
   }
   if(allSpawns.length===0){state.waveActive=false;return;}
+  spawnQueue=allSpawns.map(type=>({type,preferFar:WAVE_FAR_SPAWN.has(type)}));
+  spawnTimer=0;
+  spawnActive=true;
   state.waveActive=true;
+  state.waveSpawning=false;
   showMsg(WAVE_MSG[w]||`☠ ВОЛНА ${w} НАЧИНАЕТСЯ ☠`);
   if(horde) setTimeout(()=>{ if(state.gameRunId===rid&&state.phase==='play') showMsg('🌊 ОРДА! ДЕРЖИСЬ!'); }, 1400);
-  allSpawns.forEach((type,idx)=>{
-    setTimeout(()=>{
-      if(state.gameRunId!==rid||state.phase!=='play') return;
-      spawnEnemy(type,WAVE_FAR_SPAWN.has(type));
-      if(idx===allSpawns.length-1) state.waveActive=false;
-    }, delay+=400);
-  });
 }
 
 

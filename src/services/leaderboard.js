@@ -46,7 +46,10 @@ export function lbLocalInsert(rec){
   arr.sort((a,b)=>b.score-a.score||a.ts-b.ts);
   data[diff]=arr.slice(0,20);
   storageSetJSON(LB.localKey,data);
-  const rank=data[diff].findIndex(r=>r.ts===row.ts&&r.name===row.name&&r.score===row.score)+1;
+  // Ищем нашу запись по всем полям; защита от -1 (не найдено)
+  let rank=data[diff].findIndex(r=>r.ts===row.ts&&r.name===row.name&&r.score===row.score);
+  if(rank<0) rank=data[diff].length; // fallback: в конец
+  rank=rank+1;
   return {ok:true,rank,rows:data[diff].slice(0,20),local:true};
 }
 export async function lbSubmit(rec){

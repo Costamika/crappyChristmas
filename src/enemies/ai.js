@@ -81,9 +81,9 @@ export function updateEnemies(dt){
 
     if(enemyShoots(e.type)){
       const sr=e.cfg.shootR||16;
-      if(dist>sr*.35&&dist<sr){
+      if(dist>sr*.35&&dist<sr&&dist>0.05){
         moveEnemy(e, edx/dist*spd2, edz/dist*spd2);
-      } else if(dist<sr*.3){
+      } else if(dist<sr*.3&&dist>0.05){
         moveEnemy(e, -edx/dist*spd2, -edz/dist*spd2);
       }
       if(dist<sr+2&&eLos&&!e.aggroed){

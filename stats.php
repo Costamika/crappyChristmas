@@ -89,11 +89,18 @@ function json_load() {
   return $data;
 }
 
-function json_save($data) {
+function json_insert_score($rec) {
   $p = json_path();
   $fp = fopen($p, 'c+');
   if (!$fp) return false;
   flock($fp, LOCK_EX);
+  $raw = stream_get_contents($fp);
+  $data = json_decode($raw ?: '{}', true);
+  if (!is_array($data)) $data = [];
+  foreach (DIFFS as $d) if (!isset($data[$d]) || !is_array($data[$d])) $data[$d] = [];
+  $data[$rec['diff']][] = $rec;
+  usort($data[$rec['diff']], function($a, $b){ return $b['score'] <=> $a['score'] ?: ($a['ts'] <=> $b['ts']); });
+  $data[$rec['diff']] = array_slice($data[$rec['diff']], 0, LB_MAX_ROWS);
   ftruncate($fp, 0);
   rewind($fp);
   fwrite($fp, json_encode($data, JSON_UNESCAPED_UNICODE));
@@ -200,11 +207,7 @@ function insert_score($rec) {
     $del->execute();
     return;
   }
-  $data = json_load();
-  $data[$rec['diff']][] = $rec;
-  usort($data[$rec['diff']], function($a, $b){ return $b['score'] <=> $a['score'] ?: ($a['ts'] <=> $b['ts']); });
-  $data[$rec['diff']] = array_slice($data[$rec['diff']], 0, LB_MAX_ROWS);
-  json_save($data);
+  json_insert_score($rec);
 }
 
 // ── Роутинг ──────────────────────────────────────────────────
