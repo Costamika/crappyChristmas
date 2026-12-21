@@ -35,7 +35,7 @@ export function drawIglooBlock(ctx,x,y,bw,bh){
 }
 
 export function drawIcyStone(ctx,w,h){
-  ctx.fillStyle='#2a5078'; ctx.fillRect(0,0,w,h);
+  ctx.fillStyle='#6a98c0'; ctx.fillRect(0,0,w,h);
   const bw=36,bh=22;
   for(let row=0;row<h/bh+1;row++){
     const off=row%2?bw/2:0;
@@ -70,20 +70,27 @@ export const windowTex = makeTexCanvas(256,256,(ctx,w,h)=>{
   ctx.fillStyle='#f5faff'; ctx.fillRect(48,h-32,w-96,14);
 });
 
-export const iceTex = makeTexCanvas(256,256,(ctx,w,h)=>{
-  ctx.fillStyle='#2a5888'; ctx.fillRect(0,0,w,h);
-  for(let iy=0;iy<h;iy+=28){for(let ix=0;ix<w;ix+=28){
-    const s=165+Math.random()*55;
-    ctx.fillStyle=`rgb(${s-25},${s+15},${Math.min(255,s+55)})`;
-    ctx.fillRect(ix+1,iy+1,25,25);
-    ctx.strokeStyle='#e8f8ff'; ctx.lineWidth=1; ctx.strokeRect(ix+1,iy+1,25,25);
-    ctx.strokeStyle='#f8fcff'; ctx.beginPath(); ctx.moveTo(ix+4,iy+4); ctx.lineTo(ix+20,iy+14); ctx.stroke();
-  }}
-  for(let i=0;i<6;i++){
-    const x=20+i*40;
-    ctx.fillStyle='#e8f4ff'; ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x+8,0); ctx.lineTo(x+4,14+Math.random()*10); ctx.closePath(); ctx.fill();
+const iceBaseC = document.createElement('canvas'); iceBaseC.width = iceBaseC.height = 256;
+const iceBaseCtx = iceBaseC.getContext('2d');
+iceBaseCtx.fillStyle = '#6aa0c8'; iceBaseCtx.fillRect(0, 0, 256, 256);
+for (let iy = 0; iy < 256; iy += 28) {
+  for (let ix = 0; ix < 256; ix += 28) {
+    const s = 205 + Math.random() * 40;
+    iceBaseCtx.fillStyle = `rgb(${s - 25 | 0},${s + 15 | 0},${Math.min(255, s + 55) | 0})`;
+    iceBaseCtx.fillRect(ix + 1, iy + 1, 25, 25);
+    iceBaseCtx.strokeStyle = '#e8f8ff'; iceBaseCtx.lineWidth = 1;
+    iceBaseCtx.strokeRect(ix + 1, iy + 1, 25, 25);
+    iceBaseCtx.strokeStyle = '#f8fcff'; iceBaseCtx.beginPath();
+    iceBaseCtx.moveTo(ix + 4, iy + 4); iceBaseCtx.lineTo(ix + 20, iy + 14); iceBaseCtx.stroke();
   }
-});
+}
+for (let i = 0; i < 6; i++) {
+  const x = 20 + i * 40;
+  iceBaseCtx.fillStyle = '#e8f4ff'; iceBaseCtx.beginPath();
+  iceBaseCtx.moveTo(x, 0); iceBaseCtx.lineTo(x + 8, 0);
+  iceBaseCtx.lineTo(x + 4, 14 + Math.random() * 10); iceBaseCtx.closePath(); iceBaseCtx.fill();
+}
+export const iceTex = makeTexCanvas(256, 256, (ctx) => { ctx.drawImage(iceBaseC, 0, 0); });
 
 export const pillarTex = makeTexCanvas(128,256,(ctx,w,h)=>{
   drawGiftBox(ctx,w,h,'#207838','#cc1122');
@@ -95,8 +102,8 @@ export const pillarTex = makeTexCanvas(128,256,(ctx,w,h)=>{
 export const floorTex = makeTexCanvas(256,256,(ctx,w,h)=>{
   for(let y=0;y<h;y+=6){
     const wave=6*Math.sin(y*.42);
-    const shade=130+state.wave+Math.random()*12;
-    ctx.fillStyle=`rgb(${shade-55|0},${shade-30|0},${shade+15|0})`;
+    const shade=170+state.wave+Math.random()*12;
+    ctx.fillStyle=`rgb(${shade-40|0},${shade-15|0},${shade+20|0})`;
     ctx.fillRect(0,y,w,6);
   }
   for(let i=0;i<28;i++){
@@ -113,24 +120,58 @@ export const floorTex = makeTexCanvas(256,256,(ctx,w,h)=>{
   }
 });
 
-export const iceFloorTex = makeTexCanvas(256,256,(ctx,w,h)=>{
-  for(let y=0;y<h;y+=5){
-    const wave=10*Math.sin(y*.5)+5*Math.sin(y*.19);
-    const b=238+state.wave+Math.random()*5;
-    ctx.fillStyle=`rgb(${b-10|0},${b-5|0},${b+20|0})`;
-    ctx.fillRect(0,y,w,5);
+const iceFloorBaseC = document.createElement('canvas'); iceFloorBaseC.width = iceFloorBaseC.height = 256;
+const iceFloorBaseCtx = iceFloorBaseC.getContext('2d');
+for (let y = 0; y < 256; y += 5) {
+  const wave = 10 * Math.sin(y * 0.5) + 5 * Math.sin(y * 0.19);
+  const b = 238 + Math.random() * 5;
+  iceFloorBaseCtx.fillStyle = `rgb(${b - 10 | 0},${b - 5 | 0},${b + 20 | 0})`;
+  iceFloorBaseCtx.fillRect(0, y, 256, 5);
+}
+for (let i = 0; i < 42; i++) {
+  iceFloorBaseCtx.fillStyle = `rgba(255,255,255,${0.45 + Math.random() * 0.45})`;
+  iceFloorBaseCtx.beginPath();
+  iceFloorBaseCtx.ellipse(Math.random() * 256, Math.random() * 256, 5 + Math.random() * 16, 2 + Math.random() * 6, Math.random() * Math.PI, 0, Math.PI * 2);
+  iceFloorBaseCtx.fill();
+}
+for (let i = 0; i < 18; i++) {
+  iceFloorBaseCtx.fillStyle = 'rgba(220,240,255,.55)';
+  iceFloorBaseCtx.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 2, 1 + Math.random() * 2);
+}
+export const iceFloorTex = makeTexCanvas(256, 256, (ctx) => { ctx.drawImage(iceFloorBaseC, 0, 0); });
+
+let iceSparkleT = 0;
+let iceSparkleAccum = 0;
+const ICE_SPARKLE_INTERVAL = 1000 / 15; // ~15 Гц — достаточно для блеска, экономит CPU и релоад текстуры
+function drawIceSparkle(ctx, w, h, t, cell, density, maxAlpha) {
+  const thr = density * 65536;
+  for (let iy = 0; iy < h; iy += cell) {
+    for (let ix = 0; ix < w; ix += cell) {
+      const hx = ((ix * 738561 + iy * 123457) * 2654435761) >>> 0;
+      const h1 = ((hx >>> 16) ^ hx) & 0xffff;
+      if (h1 < thr) {
+        const br = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * 6 + (ix - iy) * 0.13));
+        const s = Math.max(2, 3 + Math.sin(t * 4 + ix) * 4);
+        ctx.fillStyle = `rgba(255,255,255,${br * maxAlpha})`;
+        ctx.fillRect(ix + (cell - s) * 0.5 | 0, iy + (cell - s) * 0.5 | 0, s, s);
+      }
+    }
   }
-  for(let i=0;i<42;i++){
-    ctx.fillStyle=`rgba(255,255,255,${.45+Math.random()*.45})`;
-    ctx.beginPath();
-    ctx.ellipse(Math.random()*w,Math.random()*h,5+Math.random()*16,2+Math.random()*6,Math.random()*Math.PI,0,Math.PI*2);
-    ctx.fill();
-  }
-  for(let i=0;i<18;i++){
-    ctx.fillStyle='rgba(220,240,255,.55)';
-    ctx.fillRect(Math.random()*w,Math.random()*h,1+Math.random()*2,1+Math.random()*2);
-  }
-});
+}
+export function updateIceTextures(dt) {
+  iceSparkleAccum += dt * 1000;
+  if (iceSparkleAccum < ICE_SPARKLE_INTERVAL) return;
+  iceSparkleAccum -= ICE_SPARKLE_INTERVAL;
+  iceSparkleT += ICE_SPARKLE_INTERVAL / 1000;
+  const c1 = iceTex.image; const ctx1 = c1.getContext('2d');
+  ctx1.drawImage(iceBaseC, 0, 0);
+  drawIceSparkle(ctx1, 256, 256, iceSparkleT, 24, 0.012, 0.9);
+  iceTex.needsUpdate = true;
+  const c2 = iceFloorTex.image; const ctx2 = c2.getContext('2d');
+  ctx2.drawImage(iceFloorBaseC, 0, 0);
+  drawIceSparkle(ctx2, 256, 256, iceSparkleT, 16, 0.009, 0.85);
+  iceFloorTex.needsUpdate = true;
+}
 
 export function latLonToXY(lon,lat,w,h){
   return[((lon/(Math.PI*2))+.5)*w,(.5-lat/Math.PI)*h];

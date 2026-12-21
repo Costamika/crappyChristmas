@@ -101,6 +101,7 @@ const mmStaticCanvas=document.createElement('canvas');
 mmStaticCanvas.width=64; mmStaticCanvas.height=64;
 const mmStaticCtx=mmStaticCanvas.getContext('2d');
 let mmStaticDirty=true;
+let mmDynamicDirty=true;
 let _mmLastDraw=0;
 const MM_INTERVAL=1000/20; // 20 Гц — мини-карта не обязана быть 60 Гц
 function buildMinimapStatic(){
@@ -122,6 +123,10 @@ export function drawMinimap(){
   _mmLastDraw=performance.now();
   if(mmStaticDirty) buildMinimapStatic();
   mmCtx.drawImage(mmStaticCanvas,0,0);
+  // Динамический слой (pickups, двери, враги, игрок) перерисовываем только при изменении
+  // или во время игры (игрок/враги движутся). В меню/паузе/бездействии — не рисуем лишнего.
+  if(state.phase!=='play' && !mmDynamicDirty) return;
+  mmDynamicDirty=false;
   mmCtx.font='7px sans-serif'; mmCtx.textAlign='center'; mmCtx.textBaseline='middle';
   for(const p of pickups){
     if(p.taken) continue;
@@ -161,4 +166,5 @@ export function drawMinimap(){
   mmCtx.lineTo((pmx+_mmFwd.x*2.5)*MM_CS,(pmz+_mmFwd.z*2.5)*MM_CS);
   mmCtx.stroke();
 }
-export function markMinimapDirty(){ mmStaticDirty=true; _mmLastDraw=0; }
+export function markMinimapDirty(){ mmStaticDirty=true; mmDynamicDirty=true; _mmLastDraw=0; }
+export function markMinimapDynamicDirty(){ mmDynamicDirty=true; _mmLastDraw=0; }

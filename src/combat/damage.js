@@ -42,7 +42,7 @@ export function playerHurt(dmg,flashColor,shakeAmt,armorMul){
 
 export function applyEnemyDamage(e,dmg,{stun=.2,hitFlash=.14,mudDur=3,crit=false,dmgNumY=.4}={}){
   e.hp-=dmg; e.mudded=mudDur; e.stunned=stun; e.hitFlash=hitFlash;
-  spawnDmgNumber(e.x,ENEMY_BASE_Y+dmgNumY,e.z,dmg,crit);
+  spawnDmgNumber(e.x,ENEMY_BASE_Y+dmgNumY,e.z,dmg,crit,mudDur>0);
   addEnemyMudSplats(e);
   syncEnemyMud(e);
 }
@@ -80,6 +80,7 @@ export function killEnemy(e){
     const el=document.getElementById('combo-hud');
     el.style.display='block';
     el.textContent=`💩 МЕСИВО ${state.comboCount}  ×2`;
+    addShake(.04);
   }
   state.killWatchdog=0;
   if(princess) princessSay('enemyKilled');
@@ -87,5 +88,6 @@ export function killEnemy(e){
   flashHit('#ffdd4444');
   addShake(e.type==='boss'?.2:.1);
   sfxKill();
-  for(let i=0;i<6;i++) spawnMudParticle(e.x,FLOOR_Y+.05,e.z,0x6B3A1A,.35);
+  const deathCount=e.type==='boss'?16:e.type==='elite'?12:10;
+  for(let i=0;i<deathCount;i++) spawnMudParticle(e.x,FLOOR_Y+.05,e.z,0x6B3A1A,.35+.1*Math.random());
 }

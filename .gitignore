@@ -8,3 +8,6 @@ lb.json
 .DS_Store
 *~
 *.swp
+
+# Kilo (agent session state)
+.kilo/

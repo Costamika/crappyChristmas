@@ -4,6 +4,7 @@ import { storageGet, storageSet } from './services/storage.js';
 import { input, keyHeld, clearAllInputState, releasePointerLock, initInput } from './input/input.js';
 import { player, BASE_MAX_AMMO, BASE_RELOAD_TIME, BASE_PLAYER_SPEED, ammoState } from './player/player.js';
 import * as THREE from 'three';
+import { updateIceTextures, makeTexCanvas } from './world/textures.js';
 import { renderer, onResize, postfx, initComposer, anyPostFx, setContextRestoredHandler } from './engine/renderer.js';
 import { scene } from './engine/scene.js';
 import { setZone } from './engine/scene.js';
@@ -13,7 +14,7 @@ import { MW, MH, CS, tileIdx, tileRaw, mapAt, mapBlocked, isBlocking,
   doorOpen, secretsRev, elfHouseRev, SPAWN_ZONES, elfHouseMeshes,
   ELF_HOUSE_MX, ELF_HOUSE_MZ, ELF_HOUSE_IDX, ELF_HOUSE_HITS_NEEDED, ELF_HOUSE_ELF_COUNT, ELF_HOUSE_ROOF_SCALE, SECRET_WEAPON_MX, SECRET_WEAPON_MZ } from './world/map.js';
 import { mapBlockedR, isWalkable, findFloorSpot } from './world/collision.js';
-import { elfHouseWinMat, elfHouseDeco, updateSky, assetsReady, loadTextures,
+import { elfHouseWinMat, elfHouseDeco, updateSky, assetsReady, loadTextures, updateIceEmissive,
   secretMeshes, doorMeshes, doorList, garlandData, garlandMesh, _garlandXform, _garlandColor } from './world/geometry.js';
 import { enemies, eprojs, makeSpriteMesh, PRINCESS_SCALE, syncPrincessMud, syncEnemyMud,
   removeEnemyProjectile, addEnemyMudSplats } from './enemies/enemy.js';
@@ -28,7 +29,7 @@ import { activePerks, tickHpRegen } from './progression/perks.js';
 import { unlockAudio, setAudioMuted, toggleUserMute } from './audio/audio.js';
 import { sfxCd, playSfx, sfxShoot, sfxHit, sfxReload, sfxStep, sfxEnemyAttack, sfxDoorOpen } from './audio/sfx.js';
 import { startMusic, stopMusic, updateMusicState, tickHeartbeat, resetHeartbeat } from './audio/music.js';
-import { xhairEl, bombBtn, updateHPUI, updateAmmoUI, showMsg, flashHit, pulseBossBar, pulseXhair, syncBombBtn, drawMinimap, markMinimapDirty, tickXhairPulse, clearXhairPulse, setAmmoLabel } from './ui/hud.js';
+import { xhairEl, bombBtn, updateHPUI, updateAmmoUI, showMsg, flashHit, pulseBossBar, pulseXhair, syncBombBtn, drawMinimap, markMinimapDirty, markMinimapDynamicDirty, tickXhairPulse, clearXhairPulse, setAmmoLabel } from './ui/hud.js';
 import { princess, princessSay, updatePrincessHUD, updatePrincessMarker, updatePrincessSpeech, tickPrincessNear, resetPrincess, resetPrincessSpeech } from './ui/princess.js';
 import { finishRun, bumpLbSubmitToken } from './ui/leaderboard.js';
 import { pauseGame, resumeGame, getMouseSens, mouseSens } from './ui/pause.js';
@@ -102,12 +103,25 @@ muzzleLight.visible=false;
 camera.add(muzzleLight);
 scene.add(camera);
 
+// Зональное освещение (без новых источников — только смена цветов существующих)
+function applyZoneLighting(pmz){
+  let hemi=0x6699cc, amb=0x3a5888, fill=0x88bbee;
+  if(pmz<7){hemi=0x6699cc;amb=0x3a5888;fill=0x88bbee;}
+  else if(pmz<14){hemi=0x7fb2e0;amb=0x224166;fill=0x4488cc;}
+  else if(pmz<21){hemi=0xffb366;amb=0x4a3828;fill=0xcc8844;}
+  else if(pmz<28){hemi=0x88aacc;amb=0x35556a;fill=0x6688aa;}
+  else {hemi=0xff6a44;amb=0x6a1f2b;fill=0xcc4444;}
+  hemiLight.color.setHex(hemi);
+  ambient.color.setHex(amb);
+  moonFill.color.setHex(fill);
+}
+
 // Снегопад (InstancedMesh)
-const SNOW_COUNT=350;
+const SNOW_COUNT=220;
 const snowGeo=new THREE.SphereGeometry(0.04,3,3);
 const snowMat=new THREE.MeshBasicMaterial({color:0xf0f8ff,transparent:true,opacity:0.75,fog:false});
 const snowMesh=new THREE.InstancedMesh(snowGeo,snowMat,SNOW_COUNT);
-snowMesh.frustumCulled=false;
+snowMesh.frustumCulled=true;
 scene.add(snowMesh);
 const snowData=[];
 const _snowMtx=new THREE.Matrix4();
@@ -124,17 +138,20 @@ for(let i=0;i<SNOW_COUNT;i++){
 }
 function updateSnow(dt){
   const t=performance.now()*0.001;
+  const windX=Math.sin(t*0.5)*0.03;
   for(let i=0;i<SNOW_COUNT;i++){
     const s=snowData[i];
     s.y+=s.vy*dt;
-    s.x+=s.vx*dt+Math.sin(t*0.7+s.phase)*0.008;
+    s.x+=s.vx*dt+windX+Math.sin(t*0.7+s.phase)*0.008;
     s.z+=s.vz*dt+Math.cos(t*0.5+s.phase)*0.006;
     if(s.y<-0.4){
       s.y=4.5+Math.random()*1.5;
       s.x=player.x+(Math.random()-0.5)*28;
       s.z=player.z+(Math.random()-0.5)*28;
     }
+    const sx=0.3+0.9*(0.5+0.5*Math.sin(t*2.5+s.phase*1.7));
     _snowMtx.makeTranslation(s.x,s.y,s.z);
+    _snowMtx.scale(sx,sx,sx);
     snowMesh.setMatrixAt(i,_snowMtx);
   }
   snowMesh.instanceMatrix.needsUpdate=true;
@@ -277,6 +294,29 @@ export function spawnMudParticle(x,y,z,color=0x6B3A1A,life=0.5){
   }
 }
 
+// Взрывная грязь (mud_aoe): круглый спрайт-всплеск с затуханием
+const MUD_SPLASH_TEX = makeTexCanvas(64,64,(ctx,w,h)=>{
+  const g=ctx.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2*0.9);
+  g.addColorStop(0,'rgba(255,220,180,.9)');
+  g.addColorStop(.4,'rgba(200,140,90,.35)');
+  g.addColorStop(1,'rgba(92,58,26,0)');
+  ctx.fillStyle=g; ctx.fillRect(0,0,w,h);
+});
+const MUD_SPLASH_MAT = new THREE.SpriteMaterial({map:MUD_SPLASH_TEX,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,fog:false});
+const mudSplashPool=[], mudSplashes=[];
+const MAX_MUD_SPLASHES=16;
+function acquireMudSplash(){ const s=mudSplashPool.pop()||new THREE.Sprite(MUD_SPLASH_MAT); scene.add(s); return s; }
+function releaseMudSplash(s){ mudSplashPool.push(s); scene.remove(s); }
+export function spawnMudSplash(x,z){
+  const s=acquireMudSplash();
+  s.position.set(x,FLOOR_Y+.05,z);
+  s.scale.setScalar(2.2);
+  s.material.opacity=1;
+  s.userData={life:.22,maxLife:.22};
+  mudSplashes.push(s);
+  if(mudSplashes.length>MAX_MUD_SPLASHES){ releaseMudSplash(mudSplashes.shift()); }
+}
+
 // ── LIGHTWEIGHT VFX ───────────────────────────────────────────
 let flFlickerPhase=0;
 const snowPuffs=[], floorDrips=[];
@@ -373,7 +413,12 @@ function updateScreenFx(dt,pmx,pmz){
   const hr=player.hp/player.maxHp;
   const low=hr<.35;
   if(low!==_lastVigLow){ _vigEl.classList.toggle('low-hp',low); _lastVigLow=low; }
-  _vigEl.style.opacity=low?String(.7+.3*(1-hr/.35)):'1';
+  if(low){
+    const pulse=0.7+0.3*Math.abs(Math.sin(performance.now()*0.006));
+    _vigEl.style.opacity=String(0.7+0.3*pulse*(1-hr/0.35));
+  } else {
+    _vigEl.style.opacity='1';
+  }
 
   let warm=0;
   for(let dz=-2;dz<=2;dz++) for(let dx=-2;dx<=2;dx++){
@@ -570,6 +615,7 @@ function updatePickups(){
     }
     if(Math.hypot(player.x-p.x,player.z-p.z)<.9){
       p.taken=true;
+      markMinimapDynamicDirty();
       scene.remove(p.sprite);
       if(p.ring) scene.remove(p.ring);
       spawnPickupBurst(p.x,p.z,PICKUP_GLOW[p.type]);
@@ -584,7 +630,7 @@ function updatePickups(){
         updateAmmoUI();
         showMsg('💩 +4 ГРЯЗЬ');
       }
-      updateHPUI(); sfxHit();
+      updateHPUI(); sfxHit(); addShake(.03);
       flashPickupVig();
     }
   }
@@ -751,6 +797,7 @@ function checkElfHouseShot(hit){
 // ── SHOOTING ──────────────────────────────────────────────────
 let shootCooldown=0;
 let weaponBob=0, weaponKick=0;
+let cameraKick=0;
 
 function raycastWallDist(ox,oz,dx,dz,maxDist=20){
   const hit=castShootWallFrom(ox,oz,dx,dz,maxDist);
@@ -821,18 +868,27 @@ function enemyInCrosshair(){
   if(!hits.length) return false;
   return hits[0].distance<shootWallDist()-0.05;
 }
-let _xhairOn=false, _xhairCD=0;
+let _xhairOn=false, _xhairCD=0, _xhairPrinOn=false;
 function updateXhairHighlight(dt){
   _xhairCD-=dt;
   if(_xhairCD>0) return;
   _xhairCD=.08; // ~12.5 Гц — достаточно для прицела, без raycast каждый кадр
   const on=enemyInCrosshair();
+  let prinOn=false;
+  if(princess&&princess.sprite&&princess.mudded<=0){
+    _raycaster.setFromCamera(_screenCenter,camera);
+    _raycaster.far=18;
+    const hits=_raycaster.intersectObjects([princess.sprite]);
+    prinOn=hits.length>0&&hits[0].distance<shootWallDist()-0.05;
+  }
   if(on!==_xhairOn){ _xhairOn=on; xhairEl.classList.toggle('on-target',on); }
+  if(prinOn!==_xhairPrinOn){ _xhairPrinOn=prinOn; xhairEl.classList.toggle('on-princess',prinOn); }
 }
 
 function doShoot(){
   if(state.phase!=='play'||ammoState.ammo<=0||ammoState.reloading||shootCooldown>0) return;
   ammoState.ammo--; shootCooldown=dualMud?.09:.12; weaponKick=1; muzzleFlash=.18;
+  cameraKick=Math.min(1,cameraKick+(dualMud?0.12:0.08));
   runStats.shots++;
   addShake(dualMud?.07:.05);
   updateAmmoUI();
@@ -903,17 +959,20 @@ function doShoot(){
           if(Math.hypot(o.x-e.x,o.z-e.z)<2.5){
             o.hp-=dmg*.45; o.mudded=2; o.stunned=.15; o.hitFlash=.1;
             syncEnemyMud(o);
+            for(let ai2=0;ai2<4;ai2++) spawnMudParticle(o.x,.4+Math.random()*.4,o.z,0x6B3A1A,.4);
             if(o.hp<=0) aoeKilled.push(o);
           }
         }
         for(const o of aoeKilled) killEnemy(o);
+        markMinimapDynamicDirty();
+        spawnMudSplash(e.x,e.z);
       }
       for(let i=0;i<8;i++) spawnMudParticle(e.x,.4+Math.random()*.3,e.z,i%2?0x6B3A1A:0x8B5E3C,.45);
       if(dmgMul>1.4){ for(let i=0;i<5;i++) spawnMudParticle(e.x,.5+Math.random()*.4,e.z,0xffd27a,.22+Math.random()*.15); spawnIceSteamFor(e); }
       flashHit('#8B5E3C55');
       pulseXhair();
       if(e.type==='boss'&&e.hp<wasHp) pulseBossBar();
-      if(e.hp<=0) killEnemy(e);
+      if(e.hp<=0){ killEnemy(e); markMinimapDynamicDirty(); }
     }
   }
 
@@ -982,6 +1041,7 @@ function doMudBomb(){
     if(e.hp<=0) aoeKilled.push(e);
   }
   for(const e of aoeKilled) killEnemy(e);
+  markMinimapDynamicDirty();
   if(anyHit){ pulseXhair(); sfxHit(); }
   if(ammoState.ammo===0) doReload();
 }
@@ -1361,7 +1421,7 @@ function update(dt){
   else if(pmz<21) zoneName='🎄 РОЖДЕСТВЕНСКИЙ РЫНОК';
   else if(pmz<28) zoneName='⛓ ТЮРЬМА СЕВЕРНОГО ПОЛЮСА';
   else zoneName='☠ КАМЕРА МЕГА-САНТЫ';
-  if(zoneName!==state.lastZone){state.lastZone=zoneName;showMsg(zoneName+zoneHint(pmz));}
+  if(zoneName!==state.lastZone){state.lastZone=zoneName;showMsg(zoneName+zoneHint(pmz));applyZoneLighting(pmz);}
 
   if(state.comboTimer>0){
     state.comboTimer-=dt;
@@ -1382,6 +1442,7 @@ function update(dt){
   if(shootCooldown>0) shootCooldown-=dt;
   if(weaponKick>0) weaponKick=Math.max(0,weaponKick-dt*8);
   if(muzzleFlash>0) muzzleFlash=Math.max(0,muzzleFlash-dt*2.2);
+  if(cameraKick>0) cameraKick=Math.max(0,cameraKick-dt*7);
   // Муззл-флэш освещает окружение (стены/врагов) — один переиспользуемый источник
   if(muzzleFlash>0){
     const mi=Math.min(1,muzzleFlash/.18);
@@ -1480,6 +1541,13 @@ function update(dt){
       b.scale.setScalar((b.userData.baseScale||1)*(.9+.14*Math.sin(garT*5+b.userData.phase)));
     }
   }
+  // Секретные стены слабо пульсуют, пока не открыты
+  for(const idx in secretMeshes){
+    const m=secretMeshes[idx];
+    if(m&&!secretsRev[parseInt(idx,10)]){
+      m.material.emissiveIntensity=0.25+0.15*Math.abs(Math.sin(garT*3));
+    }
+  }
   updateSnowPuffs(dt);
   updateFloorDrips(dt);
   updateScreenFx(dt,pmx,pmz);
@@ -1518,7 +1586,7 @@ function update(dt){
 
   camera.rotation.order='YXZ';
   camera.rotation.y=player.angle;
-  camera.rotation.x=player.pitch;
+  camera.rotation.x=player.pitch+cameraKick*0.06;
 
   const spd=player.speed*zoneSpeedMul(pmz)*dt;
   let moveFwd=0, moveStr=0;
@@ -1604,6 +1672,15 @@ function update(dt){
     if(u.life<=0){releaseMudMesh(p);mudParticles.splice(i,1);}
   }
 
+  // Взрывные брызги грязи
+  for(let i=mudSplashes.length-1;i>=0;i--){
+    const s=mudSplashes[i]; const u=s.userData;
+    u.life-=dt; const fade=Math.max(0,u.life/u.maxLife);
+    s.material.opacity=fade*.9;
+    s.scale.setScalar(2.2*fade+0.4);
+    if(u.life<=0){releaseMudSplash(s);mudSplashes.splice(i,1);}
+  }
+
   // Watchdog: если враги живы, но никто не убит долго — подтянуть застрявшего к игроку
   const aliveN=aliveEnemyCount();
   if(aliveN>0 && !state.waveSpawning && state.phase==='play'){
@@ -1670,6 +1747,7 @@ function update(dt){
   updatePrincessMarker();
   updatePrincessSpeech(dt);
   perfBeginSection('snow'); if(state.phase==='play') updateSnow(dt); perfEndSection();
+  if(state.phase==='play'){ updateIceTextures(dt); updateIceEmissive(dt); }
   perfBeginSection('xhair'); updateXhairHighlight(dt); perfEndSection();
   perfBeginSection('dmgNum'); drawDmgNumbers(fxCtx,fxCanvas.width,fxCanvas.height); perfEndSection();
   perfBeginSection('minimap'); drawMinimap(); perfEndSection();
@@ -1694,6 +1772,7 @@ export async function startGame(){
   eprojs.forEach(p=>removeEnemyProjectile(p));
   eprojs.length=0;
   mudParticles.forEach(p=>releaseMudMesh(p)); mudParticles=[];
+  mudSplashes.forEach(s=>releaseMudSplash(s)); mudSplashes.length=0;
   clearWallSplats();
   doorOpen.fill(0); secretsRev.fill(0); elfHouseRev.fill(0); sfxCd.door=0; sfxCd.laugh=0; sfxCd.approach=0;
   for(const idx in secretMeshes) if(secretMeshes[idx]) secretMeshes[idx].visible=true;
@@ -1723,6 +1802,7 @@ export async function startGame(){
   snowMesh.visible=true;
   ammoState.ammo=ammoState.MAX_AMMO;ammoState.reloading=false;shootCooldown=0;input.isShooting=false;input.mouseFwd=false;input.mouseLook=false;weaponKick=0;
   mudStream=[];muzzleSteam.length=0;iceSteam.forEach(m=>releaseIceSteam(m));iceSteam.length=0;
+  mudSplashes.forEach(s=>releaseMudSplash(s)); mudSplashes.length=0;
   clearLightVfx();
   muzzleFlash=0;camShake=0;mudJetPhase=0;tankDripT=0;state.lastZone='';sfxCd.step=0;flFlickerPhase=0;
   clearDmgNumbers(); clearHitStop(); resetHeartbeat(); mudBombCD=0;

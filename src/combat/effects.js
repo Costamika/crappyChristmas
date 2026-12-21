@@ -11,8 +11,8 @@ import { enemies, clearSpawnFx } from '../enemies/enemy.js';
 const dmgNums=[];
 const MAX_DMG_NUMS=24;
 const _dmgNdc=new THREE.Vector3();
-export function spawnDmgNumber(x,y,z,amount,crit){
-  dmgNums.push({x,y,z,amount:Math.round(amount),life:0.85,maxLife:0.85,crit:!!crit,vy:34+Math.random()*10,dx:(Math.random()-.5)*24});
+export function spawnDmgNumber(x,y,z,amount,crit,mudded=false){
+  dmgNums.push({x,y,z,amount:Math.round(amount),life:0.85,maxLife:0.85,crit:!!crit,mudded:!!mudded,vy:34+Math.random()*10,dx:(Math.random()-.5)*24});
   if(dmgNums.length>MAX_DMG_NUMS) dmgNums.shift();
 }
 export function updateDmgNumbers(dt){
@@ -39,7 +39,7 @@ export function drawDmgNumbers(ctx,W,H){
     const size=d.crit?30:22;
     ctx.font=`bold ${size}px Oswald, sans-serif`;
     ctx.lineWidth=4; ctx.strokeStyle='#000';
-    ctx.fillStyle=d.crit?'#ffcc22':'#fff2d8';
+    ctx.fillStyle=d.crit?'#ffcc22':d.mudded?'#8B5E3C':'#fff2d8';
     const txt=d.crit?`${d.amount}!`:`${d.amount}`;
     ctx.strokeText(txt,sx,sy);
     ctx.fillText(txt,sx,sy);

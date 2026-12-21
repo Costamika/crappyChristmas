@@ -7,20 +7,29 @@ import { stoneTex, windowTex, iceTex, pillarTex, floorTex, iceFloorTex,
          makeTexCanvas, drawGiftBox, setupPixelTex, setupSpriteTex, setupWallTex } from './textures.js';
 
 export const wallMats={
-  1: new THREE.MeshLambertMaterial({map:stoneTex,color:0xb8d8f0}),
+  1: new THREE.MeshLambertMaterial({map:stoneTex,color:0xdcecf8}),
   2: new THREE.MeshLambertMaterial({map:pillarTex,color:0xe8f4ff}),
   3: new THREE.MeshLambertMaterial({map:windowTex,emissiveMap:windowTex,color:0xffffff,emissive:new THREE.Color(0xff7722),emissiveIntensity:1.05}),
-  4: new THREE.MeshLambertMaterial({map:iceTex,color:0xa8d0f0}),
+  4: new THREE.MeshLambertMaterial({map:iceTex,color:0xd0e8f8,emissiveMap:iceTex,emissive:new THREE.Color(0xffffff),emissiveIntensity:0}),
 };
 export const elfHouseWinMat=new THREE.MeshLambertMaterial({
   map:windowTex,emissiveMap:windowTex,
   color:0xfff4e0,emissive:new THREE.Color(0xffaa33),emissiveIntensity:1.65,
 });
 export const elfHouseDeco={bulbs:[],roof:null,ring:null};
-export const floorMat = new THREE.MeshLambertMaterial({map:floorTex,color:0xc8dcf0});
+export const floorMat = new THREE.MeshLambertMaterial({map:floorTex,color:0xdcecf8});
 floorTex.repeat.set(MW,MH);
-export const iceFloorMat = new THREE.MeshLambertMaterial({map:iceFloorTex,color:0xf8fcff});
+export const iceFloorMat = new THREE.MeshLambertMaterial({map:iceFloorTex,color:0xf8fcff,emissiveMap:iceFloorTex,emissive:new THREE.Color(0xffffff),emissiveIntensity:0});
 iceFloorTex.repeat.set(MW,ICE_ZONE_MZ1-ICE_ZONE_MZ0);
+
+let iceMoonT = 0;
+export function updateIceEmissive(dt){
+  iceMoonT += dt;
+  const moonPulse = 0.2 + 0.5 * (0.5 + 0.5 * Math.sin(iceMoonT * 1.8));
+  const intensity = 0.05 + moonPulse * 0.8;
+  wallMats[4].emissiveIntensity = intensity;
+  iceFloorMat.emissiveIntensity = intensity;
+}
 scene.background=new THREE.Color(0x0c2848);
 const SKY_RADIUS=55;
 const moonLat=.62, moonLon=.68*Math.PI;
@@ -149,6 +158,7 @@ export function loadTextures(){
       elfHouseWinMat.map=wWindow;
       elfHouseWinMat.emissiveMap=wWindow;
       wallMats[4].map=wIce;
+      wallMats[4].emissiveMap=wIce;
       wallMats[4].color.set(0xa8d0f0);
       secretMat.map=wGift;
       secretMat.color.set(0xffffff);
@@ -160,6 +170,7 @@ export function loadTextures(){
       setupWallTex(iceFloorMap);
       iceFloorMap.repeat.set(MW,ICE_ZONE_MZ1-ICE_ZONE_MZ0);
       iceFloorMat.map=iceFloorMap;
+      iceFloorMat.emissiveMap=iceFloorMap;
       iceFloorMat.color.set(0xf8fcff);
       scene.fog.color.set(0x1a4880);
       for(const t of ['grunt','carrot','elf','elite','boss','princess']){

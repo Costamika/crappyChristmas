@@ -438,6 +438,8 @@ export function updateEnemyVisual(e,dt,dist,losOverride){
   const lean=walkAnim?step*.08:0;
   const vm=enemyVisualMul(e.type);
   const bw=e.r*SPRITE_W_MUL*vm, bh=e.r*SPRITE_H_MUL*vm;
+  const hitScale=1+(e.hitFlash||0)*0.6;
+  const ragePulse=(e.type==='boss'&&e._rage)?1+0.12*Math.sin(e.bobPhase*4):1;
   // ── 8-ракурсная подача (Doom-style): зеркалим и затеняем спрайт по углу обзора ──
   const viewerAngle=Math.atan2(player.x-e.x,player.z-e.z); // куда смотреть, чтобы видеть игрока
   let rel=(e.faceAngle||0)-viewerAngle;
@@ -452,7 +454,7 @@ export function updateEnemyVisual(e,dt,dist,losOverride){
   const shadeFloor=e.type==='boss'?.72:.55;
   e._dirShade=1-(1-shadeFloor)*backT;
   e.sprite.position.set(sx,bobY,sz);
-  e.sprite.scale.set(bw*(1+Math.abs(lean)*.25)*dirMirror,bh*squash,1);
+  e.sprite.scale.set(bw*(1+Math.abs(lean)*.25)*dirMirror*hitScale*ragePulse,bh*squash*hitScale*ragePulse,1);
   e.sprite.center.set(.5+lean*.06,e.type==='boss'?.5:ENEMY_CENTER_Y);
   // Применяем оттенок (mud/hitFlash не трогают material.color — только map)
   if(e.hitFlash>0){
