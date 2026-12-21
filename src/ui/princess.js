@@ -23,7 +23,7 @@ const PRINCESS_LINES={
 const princessSpeechEl=document.getElementById('princess-speech');
 let princessSpeechT=0,princessNearT=0;
 export function princessTakeHit(){
-  if(!princess) return false;
+  if(!princess||state.phase!=='play') return false;
   princess.mudHits=(princess.mudHits||0)+1;
   princess.hitFlash=0.35;
   princess.mudded=2; princess.scared=1;
