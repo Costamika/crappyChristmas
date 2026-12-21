@@ -8,7 +8,8 @@ import { beginRunPauseClock, endRunPauseClock } from '../progression/scoring.js'
 import { resetCombo } from '../combat/damage.js';
 import { stopMusic, applyMusicVolume } from '../audio/music.js';
 import { finishBossSpawn } from '../enemies/spawn.js';
-import { bumpGameRun, restartLoop, clearSpawnQueue } from '../main.js';
+import { bumpGameRun, restartLoop } from '../main.js';
+import { clearSpawnQueue } from '../enemies/spawn.js';
 import { syncBombBtn } from './hud.js';
 import { updateBestLabel } from './leaderboard.js';
 import { storageGetJSON, storageSetJSON, storageSet } from '../services/storage.js';
