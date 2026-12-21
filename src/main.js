@@ -62,14 +62,14 @@ scene.add(moonFill);
 
 // Меш луны на небе — можнострелять, заляпывается грязью
 const moonGeo=new THREE.SphereGeometry(1.6,24,24);
-const moonMat=new THREE.MeshBasicMaterial({color:0xf5e6cc});
+const moonMat=new THREE.MeshBasicMaterial({color:0xf5e6cc,fog:false});
 const moonMesh=new THREE.Mesh(moonGeo,moonMat);
 moonMesh.position.set(62,46,20);
 moonMesh.userData.isMoon=true;
 scene.add(moonMesh);
 
 // Состояние луны
-let moonHits=0, moonMaxHits=5, moonFalling=false, moonFallSpeed=0, moonFallAccel=3, moonFallStartY=46;
+let moonHits=0, moonMaxHits=5, moonFalling=false, moonFallSpeed=0, moonFallAccel=3, moonFallStartY=38;
 const moonSplats=[]; // постоянные грязевые сплаты на луне
 
 function addMoonSplat(x,y,z){
@@ -83,8 +83,8 @@ function addMoonSplat(x,y,z){
 }
 
 function resetMoon(){
-  moonHits=0; moonFalling=false; moonFallSpeed=0; moonFallStartY=46;
-  moonMesh.position.set(62,46,20);
+  moonHits=0; moonFalling=false; moonFallSpeed=0; moonFallStartY=38;
+moonMesh.position.set(40,38,26);
   moonMesh.visible=true;
   for(const s of moonSplats){ moonMesh.remove(s); s.material.dispose(); }
   moonSplats.length=0;
