@@ -34,7 +34,7 @@
   <img src="docs/screenshots/ice-alley.png" alt="Ледяной коридор, ретро-CRT и управление с телефона" width="720">
 </p>
 
-Рождественский рынок, ледяные казармы и камера Мега-Санты — всё в одном файле и папке текстур.
+Рождественский рынок, ледяные казармы и камера Мега-Санты — модули в `src/`, ресурсы в `textures/`.
 
 ## Сюжет
 
@@ -80,11 +80,13 @@ Three.js уже лежит в `vendor/three/`, интернет для движ�
 ## Из чего состоит
 
 ```
-index.html      игра
+index.html      точка входа, CSS, импорты
+src/            игровые модули (main, enemies, world, ui, engine, …)
 stats.php       лидерборд (необязательно)
 textures/       стены, враги, небо
 sounds/         выстрелы и шаги
 vendor/three/   локальная копия Three.js
+docs/           архитектура (AS-IS, TARGET, MIGRATION_PLAN)
 ```
 
 Лицензия: [Apache 2.0](LICENSE).
