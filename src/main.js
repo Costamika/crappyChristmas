@@ -43,6 +43,7 @@ setContextRestoredHandler(()=>{ if(state.phase==='play'){ last=performance.now()
 
 let _lastAmmoLblDual=null;
 const _raycaster=new THREE.Raycaster();
+const _moonRaycaster=new THREE.Raycaster();
 const _screenCenter=new THREE.Vector2(0,0);
 const _raySprites=[];
 
@@ -912,7 +913,7 @@ function enemyInCrosshair(){
   if(!hits.length) return false;
   return hits[0].distance<shootWallDist()-0.05;
 }
-let _xhairOn=false, _xhairCD=0, _xhairPrinOn=false;
+let _xhairOn=false, _xhairCD=0, _xhairPrinOn=false, _moonOn=false;
 function updateXhairHighlight(dt){
   _xhairCD-=dt;
   if(_xhairCD>0) return;
@@ -925,8 +926,16 @@ function updateXhairHighlight(dt){
     const hits=_raycaster.intersectObjects([princess.sprite]);
     prinOn=hits.length>0&&hits[0].distance<shootWallDist()-0.05;
   }
+  let moonOn=false;
+  if(!on&&!prinOn){
+    _moonRaycaster.setFromCamera(_screenCenter,camera);
+    _moonRaycaster.far=Infinity;
+    const mh=_moonRaycaster.intersectObjects([moonMesh]);
+    moonOn=mh.length>0;
+  }
   if(on!==_xhairOn){ _xhairOn=on; xhairEl.classList.toggle('on-target',on); }
   if(prinOn!==_xhairPrinOn){ _xhairPrinOn=prinOn; xhairEl.classList.toggle('on-princess',prinOn); }
+  if(moonOn!==_moonOn){ _moonOn=moonOn; xhairEl.classList.toggle('on-moon',moonOn); }
 }
 
 function doShoot(){
@@ -1020,10 +1029,13 @@ function doShoot(){
     }
   }
 
-  // Луна — стреляй в неё, заляпается грязью
+  // Луна — стреляй в неё, заляпается грязью (отдельный дальний луч)
   if(!hitTarget){
-    const moonHitsArr=raycaster.intersectObjects([moonMesh]);
-    if(moonHitsArr.length>0&&moonHitsArr[0].distance<wallDist-0.05){
+    const mRay=_moonRaycaster;
+    mRay.setFromCamera(_screenCenter,camera);
+    mRay.far=Infinity;
+    const moonHitsArr=mRay.intersectObjects([moonMesh]);
+    if(moonHitsArr.length>0){
       hitTarget=true;
       runStats.hits++;
       moonHits++;
