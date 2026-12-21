@@ -67,6 +67,32 @@ moonMesh.position.set(62,46,20);
 moonMesh.userData.isMoon=true;
 scene.add(moonMesh);
 
+// Состояние луны
+let moonHits=0, moonMaxHits=5, moonFalling=false, moonFallSpeed=0, moonFallAccel=3, moonFallStartY=46;
+const moonSplats=[]; // постоянные грязевые сплаты на луне
+
+function addMoonSplat(x,y,z){
+  const g=new THREE.SphereGeometry(.22,8,8);
+  const m=new THREE.MeshBasicMaterial({color:0x4a2b1a});
+  const s=new THREE.Mesh(g,m);
+  s.position.set(x,y,z);
+  // приклеиваем к луне как дочерний объект, чтобы падал вместе с ней
+  moonMesh.attach(s);
+  moonSplats.push(s);
+}
+
+function resetMoon(){
+  moonHits=0; moonFalling=false; moonFallSpeed=0; moonFallStartY=46;
+  moonMesh.position.set(62,46,20);
+  moonMesh.visible=true;
+  for(const s of moonSplats){ moonMesh.remove(s); s.material.dispose(); }
+  moonSplats.length=0;
+  moonFill.intensity=0.28;
+  hemiLight.color.setHex(0x6699cc);
+  ambient.color.setHex(0x3a5888);
+  scene.fog.color.setHex(0x1a4880);
+}
+
 const xmasColors=[0xff4444,0x44ff88,0xffdd44,0x5599ff,0xff66bb];
 const lightPositions=[[16,16],[8,24],[24,24],[16,5]];
 const decorBulbs=[];
@@ -996,16 +1022,23 @@ function doShoot(){
 
   // Луна — стреляй в неё, заляпается грязью
   if(!hitTarget){
-    const moonHits=raycaster.intersectObjects([moonMesh]);
-    if(moonHits.length>0&&moonHits[0].distance<wallDist-0.05){
+    const moonHitsArr=raycaster.intersectObjects([moonMesh]);
+    if(moonHitsArr.length>0&&moonHitsArr[0].distance<wallDist-0.05){
       hitTarget=true;
       runStats.hits++;
-      const mh=moonHits[0];
+      moonHits++;
+      const mh=moonHitsArr[0];
       const mx=mh.point.x, my=mh.point.y, mz=mh.point.z;
       flashHit('#f5e6cc55');
       sfxHit();
       for(let i=0;i<8;i++) spawnMudParticle(mx,my,mz,0x8B5E3C,.5);
       for(let i=0;i<5;i++) spawnMudParticle(mx,my,mz,0x6B3A1A,.4);
+      addMoonSplat(mx,my,mz);
+      if(moonHits>=moonMaxHits&&!moonFalling){
+        moonFalling=true;
+        moonFallStartY=moonMesh.position.y;
+        showMsg('🌑 ЛУНА ПОЧЕРНЕЛА... ОНА ПАДАЕТ!');
+      }
     }
   }
 
@@ -1778,7 +1811,24 @@ function update(dt){
     if(pdist<2.5&&princess.mudded>0){winGame();return;}
   }
 
+  // ЛУНА ПАДАЕТ — апокалипсис
+  if(moonFalling&&state.phase==='play'){
+    moonFallSpeed+=moonFallAccel*dt;
+    moonMesh.position.y-=moonFallSpeed*dt;
+    // подсвечиваем мир красным по мере падения
+    const t=Math.min(1,(moonFallStartY-moonMesh.position.y)/moonFallStartY);
+    moonFill.intensity=0.28+t*2.5;
+    hemiLight.color.setHex(0x662222);
+    ambient.color.setHex(0x551111);
+    scene.fog.color.setHex(0x330000);
+    if(moonMesh.position.y<=1.5){
+      moonFalling=false;
+      apocalypse();
+    }
+  }
+
   updatePrincessHUD();
+  updateMoonHUD();
   updatePrincessMarker();
   updatePrincessSpeech(dt);
   perfBeginSection('snow'); if(state.phase==='play') updateSnow(dt); perfEndSection();
@@ -1786,6 +1836,22 @@ function update(dt){
   perfBeginSection('xhair'); updateXhairHighlight(dt); perfEndSection();
   perfBeginSection('dmgNum'); drawDmgNumbers(fxCtx,fxCanvas.width,fxCanvas.height); perfEndSection();
   perfBeginSection('minimap'); drawMinimap(); perfEndSection();
+}
+
+function updateMoonHUD(){
+  const el=document.getElementById('moon-hud');
+  if(!el) return;
+  if(moonFalling){
+    el.style.display='block';
+    el.textContent='🌑 ЛУНА ПАДАЕТ... АПОКАЛИПСИС';
+    return;
+  }
+  if(moonHits>0){
+    el.style.display='block';
+    el.textContent=`🌑 Луна: ${moonHits}/${moonMaxHits}`;
+  } else {
+    el.style.display='none';
+  }
 }
 
 // ── GAME STATE ────────────────────────────────────────────────
@@ -1821,6 +1887,7 @@ export async function startGame(){
   initPickups();
   resetSecretWeapon();
   resetPrincess();
+  resetMoon();
   document.getElementById('princess-hint').style.display='none';
   document.getElementById('princess-marker').style.display='none';
   state.score=0;state.wave=1;state.waveSpawning=false;state.waveActive=false;state.bossSpawned=false;state.bossAlive=false;state.bossPending=false;
@@ -1871,6 +1938,26 @@ export async function startGame(){
   }finally{
     starting=false;
   }
+}
+
+function apocalypse(){
+  bumpGameRun();
+  clearSpawnQueue();
+  state.phase='dead';
+  stopMusic();
+  setAudioMuted(true);
+  snowMesh.visible=false;
+  document.getElementById('perk-overlay').style.display='none';
+  renderer.setAnimationLoop(loop);
+  releasePointerLock();
+  const ol=document.getElementById('overlay'); ol.style.display='flex';
+  document.body.classList.remove('playing');
+  document.getElementById('ol-title').innerHTML='АПОКАЛИПСИС<span>ЛУНА УПАЛА</span>';
+  document.getElementById('ol-sub').textContent='☃ СНЕГОВИКИ ПОБЕДИЛИ... НАВСЕГДА ☃';
+  const sc=document.getElementById('ol-score'); sc.style.display='block';
+  sc.textContent=`СЧЁТ: ${state.score}  |  ВОЛНА: ${state.wave}`;
+  document.getElementById('ol-btn').textContent='▶ ЕЩЁ РАЗ';
+  finishRun(false);
 }
 
 export function endGame(){
