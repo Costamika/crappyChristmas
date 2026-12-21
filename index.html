@@ -153,8 +153,10 @@ html.touch-ui #fire-btn,html.touch-ui #bomb-btn,html.touch-ui #reload-btn,html.t
 #pause-btns{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;}
 #pause-btns button{background:#155e2f;color:#eaffea;border:2px solid #2ec95a;font-family:'Oswald',sans-serif;font-size:18px;letter-spacing:2px;padding:12px 30px;cursor:pointer;border-radius:8px;transition:all .15s;}
 #pause-btns button#quit-btn{background:#5e1515;border-color:#ff4444;color:#ffeaea;}
+#pause-btns button#restart-btn{background:#8a5a00;border-color:#ffaa00;color:#ffeaa6;}
 #pause-btns button:hover{filter:brightness(1.2);transform:translateY(-2px);}
 #pause-btns button#quit-btn:hover{background:#ff4444;border-color:#ff7777;color:#000;}
+#pause-btns button#restart-btn:hover{background:#ffaa00;border-color:#ffdd66;color:#000;}
 #pause-btns button:focus{outline:none;box-shadow:0 0 12px rgba(46,201,90,.6);}
 
 /* Touch: левая половина — ход, весь экран под кнопками — обзор */
@@ -444,6 +446,7 @@ html.touch-ui #fire-btn,html.touch-ui #bomb-btn,html.touch-ui #reload-btn,html.t
   </div>
   <div id="pause-btns">
     <button id="resume-btn">▶ ПРОДОЛЖИТЬ</button>
+    <button id="restart-btn">↻ НАЧАТЬ СНОВА</button>
     <button id="quit-btn">✖ В МЕНЮ</button>
   </div>
 </div>
