@@ -64,9 +64,25 @@ scene.add(moonFill);
 const moonGeo=new THREE.SphereGeometry(1.6,24,24);
 const moonMat=new THREE.MeshBasicMaterial({color:0xf5e6cc,fog:false});
 const moonMesh=new THREE.Mesh(moonGeo,moonMat);
-moonMesh.position.set(62,46,20);
+moonMesh.position.set(40,38,26);
 moonMesh.userData.isMoon=true;
 scene.add(moonMesh);
+
+// Свечение луны (следит за ней при падении)
+{
+  const c=document.createElement('canvas'); c.width=c.height=128;
+  const cx=c.getContext('2d');
+  const g=cx.createRadialGradient(64,64,8,64,64,64);
+  g.addColorStop(0,'rgba(245,230,204,0.85)');
+  g.addColorStop(0.35,'rgba(200,210,255,0.35)');
+  g.addColorStop(1,'rgba(120,150,255,0)');
+  cx.fillStyle=g; cx.fillRect(0,0,128,128);
+  const glowTex=new THREE.CanvasTexture(c);
+  const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,fog:false}));
+  glow.scale.set(10,10,1);
+  moonMesh.add(glow);
+  moonMesh.userData.glow=glow;
+}
 
 // Состояние луны
 let moonHits=0, moonMaxHits=5, moonFalling=false, moonFallSpeed=0, moonFallAccel=3, moonFallStartY=38;

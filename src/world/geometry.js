@@ -32,14 +32,8 @@ export function updateIceEmissive(dt){
 }
 scene.background=new THREE.Color(0x0c2848);
 const SKY_RADIUS=55;
-const moonLat=.62, moonLon=.68*Math.PI;
 const skyUniforms={
   uTime:{value:0},
-  uMoonDir:{value:new THREE.Vector3(
-    Math.cos(moonLat)*Math.sin(moonLon),
-    Math.sin(moonLat),
-    Math.cos(moonLat)*Math.cos(moonLon)
-  ).normalize()},
 };
 const skyMat=new THREE.ShaderMaterial({
   uniforms:skyUniforms,
@@ -56,7 +50,6 @@ const skyMat=new THREE.ShaderMaterial({
     }`,
   fragmentShader:`
     uniform float uTime;
-    uniform vec3 uMoonDir;
     varying vec3 vDir;
     float hash(vec3 p){
       return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);
@@ -100,12 +93,6 @@ const skyMat=new THREE.ShaderMaterial({
         float w=hash(floor(d*90.0));
         col+=vec3(s*w*0.1)*vec3(1.0,0.94,0.78);
       }
-      float ang=acos(clamp(dot(d,uMoonDir),-1.0,1.0));
-      float disk=smoothstep(0.1,0.075,ang);
-      float glow=smoothstep(0.3,0.09,ang)*0.4;
-      vec3 moon=vec3(0.95,0.86,0.58);
-      col=mix(col,moon,disk);
-      col+=moon*glow;
       gl_FragColor=vec4(col,1.0);
     }`,
 });
