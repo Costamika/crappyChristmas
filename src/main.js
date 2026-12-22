@@ -2286,6 +2286,7 @@ if(/[?&]debug\b/.test(location.search)){
       state.wave=5; state.bossSpawned=true; state.bossAlive=false; state.bossPending=false;
       state.waveActive=false; state.waveSpawning=false;
       document.getElementById('wave-txt').textContent='👸 ПРИНЦЕССА';
+      spawnPrincess();
     },
     spawnPrincessDirect(){ spawnPrincess(); return !!princess; },
     async startGame(){ return startGame(); },
