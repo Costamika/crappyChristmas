@@ -59,7 +59,7 @@ function updJoy(t){
   input.jDx=dx/JM;input.jDy=dy/JM;
   jKnob.style.transform=`translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px))`;
 }
-function clampPitch(p){return Math.max(-.45,Math.min(.85,p));}
+function clampPitch(p){return Math.max(-.45,Math.min(1.3,p));}
 
 export function clearAllInputState(){
   for(const kk in input.keys) delete input.keys[kk];
@@ -127,7 +127,7 @@ export function initInput(deps){
     if(state.phase!=='play') return;
     if(input.mouseLocked){
       player.angle-=e.movementX*.0018*deps.getMouseSens();
-      player.pitch=Math.max(-.45,Math.min(.85,player.pitch-e.movementY*.0015*deps.getMouseSens()));
+      player.pitch=Math.max(-.45,Math.min(1.3,player.pitch-e.movementY*.0015*deps.getMouseSens()));
     } else if(input.mouseLook){
       player.angle-=(e.clientX-input.mouseLastX)*.0018*deps.getMouseSens();
       input.mouseLastX=e.clientX;
